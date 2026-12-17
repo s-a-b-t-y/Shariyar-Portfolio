@@ -130,6 +130,37 @@ service cloud.firestore {
         isOptionalString(data, 'posterPath', 600);
     }
 
+    function isValidContactInquiry(data) {
+      return data.keys().hasAll([
+          'recipientEmail', 'senderName', 'senderEmail',
+          'subject', 'message', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'recipientEmail', 'senderName', 'senderEmail',
+          'subject', 'message', 'status', 'createdAt'
+        ]) &&
+        data.recipientEmail is string &&
+        data.recipientEmail.size() >= 5 &&
+        data.recipientEmail.size() <= 200 &&
+        data.recipientEmail.matches('^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]{2,}$') &&
+        data.senderName is string &&
+        data.senderName.size() >= 2 &&
+        data.senderName.size() <= 100 &&
+        data.senderEmail is string &&
+        data.senderEmail.size() >= 5 &&
+        data.senderEmail.size() <= 200 &&
+        data.senderEmail.matches('^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]{2,}$') &&
+        data.subject is string &&
+        data.subject.size() >= 2 &&
+        data.subject.size() <= 140 &&
+        data.message is string &&
+        data.message.size() >= 2 &&
+        data.message.size() <= 3000 &&
+        data.status is string &&
+        data.status in ['new', 'reviewed'] &&
+        data.createdAt is timestamp;
+    }
+
     // Boot-time connectivity check target
     match /test/connection {
       allow get: if true;
@@ -202,6 +233,26 @@ service cloud.firestore {
           'isSelected', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(assetId);
+    }
+
+    // Visitor-submitted direct contact inquiries (write-only for public visitors, PII-isolated to admins)
+    match /contactInquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(inquiryId) &&
+        isValidContactInquiry(incoming()) &&
+        incoming().status == 'new' &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(inquiryId) &&
+        isValidContactInquiry(incoming()) &&
+        incoming().recipientEmail == existing().recipientEmail &&
+        incoming().senderName == existing().senderName &&
+        incoming().senderEmail == existing().senderEmail &&
+        incoming().subject == existing().subject &&
+        incoming().message == existing().message &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(inquiryId);
     }
   }
 }

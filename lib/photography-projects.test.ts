@@ -46,3 +46,31 @@ test('filterPhotographyProjects filters accurately by series tab', () => {
   assert.equal(filterPhotographyProjects(items, 'on-set').length, 1);
   assert.equal(filterPhotographyProjects(items, 'location-still').length, 1);
 });
+
+test('parsePhotographyProject biases portrait focal crops upward to preserve heads and eyes', () => {
+  const portrait = parsePhotographyProject(
+    makePhoto({
+      filename: '06-bamboo-shade-portrait.png',
+      altText: 'Bamboo Canopy Study',
+      caption: 'Portrait · Diffused daylight portrait.',
+    }),
+  );
+  const bridge = parsePhotographyProject(
+    makePhoto({
+      filename: '10-river-bridge-frame.png',
+      altText: 'Suspension Bridge Location',
+      caption: 'Location · Daylight scouting portrait above the river crossing.',
+    }),
+  );
+  const cafeStill = parsePhotographyProject(
+    makePhoto({
+      filename: '12-cafe-table-still.png',
+      altText: 'Morning Table Still',
+      caption: 'Still Life · Warm cafe ceramic study.',
+    }),
+  );
+
+  assert.equal(portrait.objectPosition, '50% 20%');
+  assert.equal(bridge.objectPosition, '50% 22%');
+  assert.equal(cafeStill.objectPosition, '50% 62%');
+});

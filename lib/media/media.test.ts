@@ -3,22 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { createDatabaseClient } from '../db/client';
-import { mediaAssets, shoots, siteSettings } from '../db/schema';
 import {
   isValidSlug,
   naturalCompare,
   resolveInsideRoot,
   toSafePublicUrl,
 } from './paths';
-import { syncPortfolioMedia } from './sync';
+import { scanPortfolioCatalog, syncPortfolioMedia } from './sync';
 
 function createTempWorkspace() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cinema-sync-test-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cinema-media-test-'));
   const mediaRoot = path.join(root, 'public', 'media');
   const contentRoot = path.join(root, 'content');
-  const dbPath = path.join(root, 'data', 'test.sqlite');
 
   for (const rel of [
     'brand',
@@ -36,11 +32,7 @@ function createTempWorkspace() {
   }
   fs.mkdirSync(path.join(contentRoot, 'shoots'), { recursive: true });
 
-  const { db, sqlite } = createDatabaseClient(dbPath);
-  migrate(db, { migrationsFolder: path.resolve(process.cwd(), 'drizzle') });
-  sqlite.close();
-
-  return { root, mediaRoot, contentRoot, dbPath };
+  return { root, mediaRoot, contentRoot };
 }
 
 test('isValidSlug accepts valid slugs and rejects unsafe values', () => {
@@ -77,7 +69,7 @@ test('resolveInsideRoot prevents path traversal outside media root', () => {
   }
 });
 
-test('syncPortfolioMedia handles idempotency, ordering, selections, drafts, unsupported files, and missing files', () => {
+test('scanPortfolioCatalog resolves site config, ordering, drafts, unsupported files, and broken JSON cleanly', () => {
   const ws = createTempWorkspace();
 
   try {
@@ -180,91 +172,59 @@ test('syncPortfolioMedia handles idempotency, ordering, selections, drafts, unsu
       }),
     );
 
-    const first = syncPortfolioMedia({
+    const { catalog, report } = scanPortfolioCatalog({
       mediaRoot: ws.mediaRoot,
       contentRoot: ws.contentRoot,
-      databasePath: ws.dbPath,
     });
 
-    assert.equal(first.assetsAdded, 14);
-    assert.equal(first.assetsUpdated, 0);
-    assert.deepEqual(first.awaitingMetadataShoots, ['unconfigured-shoot']);
-    assert.equal(first.unsupportedFiles.length, 1);
+    assert.equal(report.totalAssetsFound, 14);
+    assert.equal(report.publishedShootsCount, 1);
+    assert.equal(report.draftShootsCount, 1);
+    assert.deepEqual(report.awaitingMetadataShoots, ['unconfigured-shoot']);
+    assert.equal(report.unsupportedFiles.length, 1);
 
-    const second = syncPortfolioMedia({
-      mediaRoot: ws.mediaRoot,
-      contentRoot: ws.contentRoot,
-      databasePath: ws.dbPath,
-    });
-    assert.equal(second.assetsAdded, 0);
-    assert.equal(second.assetsUpdated, 0);
-    assert.equal(second.assetsMarkedUnavailable, 0);
-    assert.equal(second.assetsUnchanged, 14);
+    assert.equal(catalog.site.heroMedia?.publicPath, '/media/hero/hero-b.mp4');
+    assert.equal(catalog.site.portraitMedia?.publicPath, '/media/profile/director-portrait.jpg');
+    assert.deepEqual(catalog.site.skills, ['Cinematography', 'Color Grading']);
+    assert.equal(catalog.site.collaborators[0].name, 'A24 Studio');
+    assert.equal(catalog.site.whatsapp, '+1 555 010 9988');
 
-    const { db, sqlite } = createDatabaseClient(ws.dbPath);
-    try {
-      const site = db.select().from(siteSettings).all();
-      assert.equal(site.length, 1);
-      assert.equal(site[0].heroMediaPath, '/media/hero/hero-b.mp4');
-      assert.equal(site[0].portraitPath, '/media/profile/director-portrait.jpg');
-      assert.deepEqual(JSON.parse(site[0].skills), ['Cinematography', 'Color Grading']);
-      assert.equal(JSON.parse(site[0].collaborators)[0].name, 'A24 Studio');
-      assert.equal(site[0].whatsapp, '+1 555 010 9988');
+    assert.equal(catalog.shoots.length, 1);
+    assert.equal(
+      catalog.shoots.some((s) => s.slug === 'example-shoot'),
+      false,
+    );
 
-      const allShoots = db.select().from(shoots).all();
-      assert.equal(allShoots.length, 2);
-      assert.equal(
-        allShoots.some((s) => s.slug === 'example-shoot'),
-        false,
-      );
+    assert.deepEqual(
+      catalog.photography.map((r) => r.filename),
+      ['photo-10.jpg', 'BTS Frame 03.png', 'photo-2.jpg'],
+    );
 
-      const photoRows = db
-        .select()
-        .from(mediaAssets)
-        .all()
-        .filter((a) => a.section === 'photography')
-        .sort((a, b) => a.sortOrder - b.sortOrder);
-      assert.deepEqual(
-        photoRows.map((r) => r.filename),
-        ['photo-10.jpg', 'BTS Frame 03.png', 'photo-2.jpg'],
-      );
-
-      const shootPhotos = db
-        .select()
-        .from(mediaAssets)
-        .all()
-        .filter((a) => a.section === 'shoot_photo')
-        .sort((a, b) => a.sortOrder - b.sortOrder);
-      assert.deepEqual(
-        shootPhotos.map((p) => p.filename),
-        ['02.jpg', '10.jpg'],
-      );
-
-      const shootVideos = db
-        .select()
-        .from(mediaAssets)
-        .all()
-        .filter((a) => a.section === 'shoot_video');
-      assert.equal(shootVideos[0].publicPath, '/media/shoot/solstice-film/videos/Main%20Cut.mp4');
-      assert.equal(shootVideos[0].posterPath, '/media/shoot/solstice-film/posters/Main%20Cut.jpg');
-    } finally {
-      sqlite.close();
-    }
+    assert.deepEqual(
+      catalog.shoots[0].photos.map((p) => p.filename),
+      ['02.jpg', '10.jpg'],
+    );
+    assert.equal(
+      catalog.shoots[0].videos[0].publicPath,
+      '/media/shoot/solstice-film/videos/Main%20Cut.mp4',
+    );
+    assert.equal(
+      catalog.shoots[0].videos[0].posterPath,
+      '/media/shoot/solstice-film/posters/Main%20Cut.jpg',
+    );
 
     fs.unlinkSync(path.join(ws.mediaRoot, 'photography', 'photo-2.jpg'));
-    const third = syncPortfolioMedia({
+    const updatedReport = syncPortfolioMedia({
       mediaRoot: ws.mediaRoot,
       contentRoot: ws.contentRoot,
-      databasePath: ws.dbPath,
     });
-    assert.equal(third.assetsMarkedUnavailable, 1);
+    assert.equal(updatedReport.photographyCount, 2);
 
     fs.writeFileSync(path.join(ws.contentRoot, 'shoots', 'broken.json'), '{ invalid json');
     assert.throws(() =>
       syncPortfolioMedia({
         mediaRoot: ws.mediaRoot,
         contentRoot: ws.contentRoot,
-        databasePath: ws.dbPath,
       }),
     );
   } finally {
@@ -272,24 +232,16 @@ test('syncPortfolioMedia handles idempotency, ordering, selections, drafts, unsu
   }
 });
 
-test('getSiteSettings falls back to content/site.json and tracked brand logo/favicon when database is missing', async () => {
-  const { getSiteSettings } = await import('../db/queries');
-  const prevDbPath = process.env.DATABASE_PATH;
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cinema-missing-db-'));
-  process.env.DATABASE_PATH = path.join(tempDir, 'uninitialized.sqlite');
+test('getSiteSettings reads content/site.json and tracked brand logo/favicon without any database', async () => {
+  const { getSiteSettings, getAvailablePhotography } = await import('../db/queries');
+  const settings = getSiteSettings();
+  const photos = getAvailablePhotography();
 
-  try {
-    const settings = getSiteSettings();
-    assert.equal(settings.siteName, 'KHONDOKAR THANVIR SHARIA');
-    assert.ok(settings.logoPath?.endsWith('kts-logo.png'));
-    assert.ok(settings.faviconPath?.endsWith('kts-favicon.png'));
-    assert.ok(settings.portraitMedia?.publicPath.endsWith('portrait.png'));
-  } finally {
-    if (prevDbPath === undefined) {
-      delete process.env.DATABASE_PATH;
-    } else {
-      process.env.DATABASE_PATH = prevDbPath;
-    }
-    fs.rmSync(tempDir, { recursive: true, force: true });
-  }
+  assert.equal(settings.siteName, 'KHONDOKAR THANVIR SHARIA');
+  assert.equal(settings.contactEmail, 'thanvirsharia494@gmail.com');
+  assert.equal(settings.contactPhone, '+880 1850-832550');
+  assert.ok(settings.logoPath?.endsWith('kts-logo.png'));
+  assert.ok(settings.faviconPath?.endsWith('kts-favicon.png'));
+  assert.ok(settings.portraitMedia?.publicPath.endsWith('portrait.png'));
+  assert.equal(photos.length, 12);
 });

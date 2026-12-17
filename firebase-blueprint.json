@@ -101,6 +101,39 @@
         "updatedAt"
       ]
     },
+    "ContactInquiry": {
+      "title": "ContactInquiry",
+      "description": "Visitor-submitted direct contact inquiry stored securely in Firestore.",
+      "type": "object",
+      "properties": {
+        "recipientEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200,
+          "pattern": "^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]{2,}$"
+        },
+        "senderName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "senderEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200,
+          "pattern": "^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]{2,}$"
+        },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["new", "reviewed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "recipientEmail",
+        "senderName",
+        "senderEmail",
+        "subject",
+        "message",
+        "status",
+        "createdAt"
+      ]
+    },
     "AdminUser": {
       "title": "AdminUser",
       "description": "Server-managed administrator role marker document.",
@@ -124,6 +157,10 @@
     "/mediaAssets/{assetId}": {
       "schema": { "$ref": "#/entities/MediaAsset" },
       "description": "Media catalog records for photography, showreel, hero, brand, and shoot assets."
+    },
+    "/contactInquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/ContactInquiry" },
+      "description": "Write-only visitor contact inquiries readable and manageable exclusively by verified administrators."
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminUser" },

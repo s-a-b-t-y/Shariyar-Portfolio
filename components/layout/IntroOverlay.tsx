@@ -57,11 +57,13 @@ export function IntroOverlay({ siteName, logoPath }: IntroOverlayProps) {
 
     const completeIntro = () => {
       markIntroSessionSeen(window.sessionStorage);
+      window.dispatchEvent(new CustomEvent('kts:intro-exit'));
       setPhase('done');
     };
 
     const exitTimer = window.setTimeout(() => {
       markIntroSessionSeen(window.sessionStorage);
+      window.dispatchEvent(new CustomEvent('kts:intro-exit'));
       setPhase((current) => (current === 'done' ? 'done' : 'exiting'));
     }, schedule.exitDelayMs);
 
@@ -89,7 +91,7 @@ export function IntroOverlay({ siteName, logoPath }: IntroOverlayProps) {
       data-testid="intro-loader"
       data-intro-overlay=""
       data-phase={phase}
-      className={`intro-overlay-fade fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-[#151515] px-6 py-12 select-none ${
+      className={`intro-overlay-fade fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-[#16171A] px-6 py-12 select-none ${
         isExiting
           ? 'pointer-events-none opacity-0'
           : 'pointer-events-auto opacity-100'
@@ -114,7 +116,7 @@ export function IntroOverlay({ siteName, logoPath }: IntroOverlayProps) {
           ) : null}
 
           <div className="relative mt-4 inline-flex items-center justify-center overflow-hidden px-3 py-1">
-            <span className="relative z-10 font-[family-name:var(--font-display)] text-xl font-semibold tracking-[0.06em] text-[#F2F0EA] uppercase sm:text-3xl">
+            <span className="relative z-10 font-[family-name:var(--font-display)] text-xl font-semibold tracking-[0.06em] text-[#F3F2EF] uppercase sm:text-3xl">
               {effectiveName}
             </span>
             {!effectiveLogo || logoError ? (
@@ -128,12 +130,12 @@ export function IntroOverlay({ siteName, logoPath }: IntroOverlayProps) {
 
         <div
           aria-hidden="true"
-          className="mt-5 h-px w-40 overflow-hidden bg-[#353535] sm:w-56"
+          className="mt-5 h-px w-40 overflow-hidden bg-[#2B2D33] sm:w-56"
         >
           <div className="intro-line-anim h-full w-full origin-left bg-gradient-to-r from-[#D4B78A]/35 via-[#D4B78A] to-[#D4B78A]/35" />
         </div>
 
-        <p className="mt-5 text-sm leading-relaxed tracking-wide text-[#B7B4AD]">
+        <p className="mt-5 text-sm leading-relaxed tracking-wide text-[#B9BAC3]">
           Developed by{' '}
           <span className="font-semibold uppercase tracking-[0.16em] text-[#D4B78A]">
             KREVO

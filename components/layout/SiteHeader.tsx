@@ -48,10 +48,10 @@ export function SiteHeader({ siteName, logoPath }: SiteHeaderProps) {
 
   return (
     <header
-      className={`sticky top-0 z-40 border-b border-[var(--border-hairline)] backdrop-blur-md transition-colors duration-300 ${
+      className={`sticky top-0 z-40 border-b backdrop-blur-xl backdrop-saturate-150 transition-all duration-300 ${
         scrolled
-          ? 'bg-[var(--bg-canvas)]/96 shadow-[0_10px_30px_rgba(0,0,0,0.45)]'
-          : 'bg-[var(--bg-canvas)]/90'
+          ? 'border-[#B9BAC3]/18 bg-[#16171A]/78 shadow-[0_12px_36px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(243,242,239,0.12)]'
+          : 'border-[#B9BAC3]/14 bg-[#16171A]/42 shadow-[inset_0_1px_0_rgba(243,242,239,0.08)]'
       }`}
     >
       <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-2 px-4 py-3.5 sm:gap-4 sm:px-8 sm:py-4 md:gap-8 md:px-10">
@@ -115,7 +115,7 @@ export function SiteHeader({ siteName, logoPath }: SiteHeaderProps) {
           aria-expanded={menuOpen}
           aria-controls="mobile-navigation"
           aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-          className="btn-water btn-water--surface inline-flex h-11 w-11 shrink-0 items-center justify-center border border-[var(--border-hairline)] md:hidden"
+          className="btn-water btn-water--glass inline-flex h-11 w-11 shrink-0 items-center justify-center border border-[#B9BAC3]/20 md:hidden"
         >
           {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
@@ -125,7 +125,7 @@ export function SiteHeader({ siteName, logoPath }: SiteHeaderProps) {
         <nav
           id="mobile-navigation"
           aria-label="Mobile navigation"
-          className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-4 md:hidden"
+          className="border-t border-[#B9BAC3]/15 bg-[#16171A]/92 px-6 py-4 backdrop-blur-2xl md:hidden"
         >
           <div className="flex flex-col gap-1">
             {NAV_ITEMS.map((item) => {

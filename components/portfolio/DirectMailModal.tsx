@@ -5,8 +5,10 @@ import { CheckCircle2, ExternalLink, Mail, Send, X } from 'lucide-react';
 import {
   buildGmailComposeUrl,
   buildMailtoHref,
-  type DirectMailDraft,
+  validateContactFormPayload,
+  type ContactFormDraft,
 } from '@/lib/contact-channels';
+import { submitVisitorInquiryToFirestore } from '@/lib/firebase/inquiries';
 
 interface DirectMailModalProps {
   open: boolean;
@@ -15,18 +17,10 @@ interface DirectMailModalProps {
   onClose: () => void;
 }
 
-type FieldErrors = Partial<Record<keyof DirectMailDraft, string>>;
+type FieldErrors = Partial<Record<keyof ContactFormDraft, string>>;
 
-interface SubmitOutcome {
-  inquiryId: number;
-  deliveryChannel: 'stored' | 'resend';
-  recipientEmail: string;
-  draft: DirectMailDraft;
-}
-
-const EMPTY_DRAFT: DirectMailDraft = {
-  senderName: '',
-  senderEmail: '',
+const EMPTY_DRAFT: ContactFormDraft = {
+  email: '',
   subject: '',
   message: '',
 };
@@ -37,13 +31,13 @@ export function DirectMailModal({
   recipientName,
   onClose,
 }: DirectMailModalProps) {
-  const [draft, setDraft] = useState<DirectMailDraft>(EMPTY_DRAFT);
+  const [draft, setDraft] = useState<ContactFormDraft>(EMPTY_DRAFT);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [outcome, setOutcome] = useState<SubmitOutcome | null>(null);
+  const [sentConfirmation, setSentConfirmation] = useState(false);
 
-  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -52,7 +46,7 @@ export function DirectMailModal({
     document.body.style.overflow = 'hidden';
 
     const focusTimer = window.setTimeout(() => {
-      nameInputRef.current?.focus();
+      emailInputRef.current?.focus();
     }, 30);
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -71,25 +65,20 @@ export function DirectMailModal({
 
   if (!open) return null;
 
-  const activeDraft = outcome ? outcome.draft : draft;
   const formattedBody = [
-    activeDraft.message.trim(),
-    activeDraft.senderName.trim() || activeDraft.senderEmail.trim()
-      ? `\n\n—\n${activeDraft.senderName.trim()}${
-          activeDraft.senderEmail.trim() ? ` (${activeDraft.senderEmail.trim()})` : ''
-        }`
-      : '',
+    draft.message.trim(),
+    draft.email.trim() ? `\n\n—\n${draft.email.trim()}` : '',
   ]
     .join('')
     .trim();
 
   const gmailUrl = buildGmailComposeUrl({
     to: recipientEmail,
-    subject: activeDraft.subject,
+    subject: draft.subject,
     body: formattedBody,
   });
   const mailtoHref = buildMailtoHref(recipientEmail, {
-    subject: activeDraft.subject,
+    subject: draft.subject,
     body: formattedBody,
   });
 
@@ -97,22 +86,28 @@ export function DirectMailModal({
     event.preventDefault();
     if (submitting) return;
 
-    setSubmitting(true);
     setFieldErrors({});
     setFormError(null);
+    setSentConfirmation(false);
+
+    const validation = validateContactFormPayload(draft);
+    if (!validation.ok) {
+      setFieldErrors(validation.fieldErrors);
+      setFormError(validation.error);
+      return;
+    }
+
+    setSubmitting(true);
 
     try {
       const response = await fetch('/api/contact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft),
+        body: JSON.stringify(validation.data),
       });
 
-      const payload = (await response.json()) as {
+      const payload = (await response.json().catch(() => ({}))) as {
         ok?: boolean;
-        inquiryId?: number;
-        deliveryChannel?: 'stored' | 'resend';
-        recipientEmail?: string;
         error?: string;
         fieldErrors?: FieldErrors;
       };
@@ -123,22 +118,33 @@ export function DirectMailModal({
         return;
       }
 
-      setOutcome({
-        inquiryId: payload.inquiryId ?? 0,
-        deliveryChannel: payload.deliveryChannel === 'resend' ? 'resend' : 'stored',
-        recipientEmail: payload.recipientEmail || recipientEmail,
-        draft: { ...draft },
-      });
+      setSentConfirmation(true);
       setDraft(EMPTY_DRAFT);
+
+      if (recipientEmail) {
+        const localPart = (validation.data.email.split('@')[0] || 'Visitor').slice(0, 100);
+        const senderName = localPart.length >= 2 ? localPart : `${localPart}_visitor`;
+        void submitVisitorInquiryToFirestore(
+          {
+            senderName,
+            senderEmail: validation.data.email,
+            subject: validation.data.subject,
+            message: validation.data.message,
+          },
+          recipientEmail,
+        ).catch(() => {
+          // Best-effort secondary Firestore log.
+        });
+      }
     } catch {
-      setFormError('Network error while sending. You can open Gmail or your mail app directly below.');
+      setFormError('Network error while sending. Please try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleReset = () => {
-    setOutcome(null);
+    setSentConfirmation(false);
     setFieldErrors({});
     setFormError(null);
   };
@@ -148,11 +154,11 @@ export function DirectMailModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="direct-mail-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#16171A]/85 p-4 backdrop-blur-sm sm:p-6"
       onClick={onClose}
     >
       <div
-        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+        className="surface-panel-matte max-h-[92vh] w-full max-w-2xl overflow-y-auto"
         onClick={(event) => event.stopPropagation()}
       >
         {/* Modal Header */}
@@ -168,9 +174,6 @@ export function DirectMailModal({
             >
               Message {recipientName}
             </h2>
-            <p className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">
-              To: {recipientEmail}
-            </p>
           </div>
 
           <button
@@ -185,8 +188,8 @@ export function DirectMailModal({
         </div>
 
         {/* Body */}
-        {outcome ? (
-          <div className="px-6 py-8 sm:px-8 sm:py-10">
+        {sentConfirmation ? (
+          <div role="status" className="px-6 py-8 sm:px-8 sm:py-10">
             <div className="flex items-start gap-4">
               <span
                 aria-hidden="true"
@@ -196,41 +199,15 @@ export function DirectMailModal({
               </span>
               <div className="min-w-0">
                 <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold tracking-tight text-[var(--text-primary)] uppercase">
-                  {outcome.deliveryChannel === 'resend'
-                    ? 'Email Sent Directly'
-                    : 'Inquiry Submitted'}
+                  Message sent
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-                  {outcome.deliveryChannel === 'resend'
-                    ? `Your message has been delivered to ${outcome.recipientEmail}.`
-                    : `Your inquiry for ${outcome.recipientEmail} has been recorded. You can also launch Gmail or your mail app pre-filled with this message below.`}
+                  Your message has been delivered.
                 </p>
               </div>
             </div>
 
             <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-[var(--border-hairline)] pt-6">
-              {gmailUrl ? (
-                <a
-                  href={gmailUrl}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="btn-water btn-water--solid inline-flex min-h-[44px] items-center gap-2 px-5 py-2.5 text-xs font-semibold tracking-[0.14em] uppercase whitespace-nowrap"
-                >
-                  <span>Open in Gmail</span>
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
-              ) : null}
-
-              {mailtoHref ? (
-                <a
-                  href={mailtoHref}
-                  className="btn-water btn-water--muted inline-flex min-h-[44px] items-center gap-2 border px-5 py-2.5 text-xs font-medium tracking-[0.14em] uppercase whitespace-nowrap"
-                >
-                  <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Mail App</span>
-                </a>
-              ) : null}
-
               <button
                 type="button"
                 onClick={handleReset}
@@ -251,59 +228,31 @@ export function DirectMailModal({
               </div>
             ) : null}
 
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="mail-sender-name"
-                  className="block text-[11px] font-medium tracking-[0.18em] text-[var(--text-muted)] uppercase"
-                >
-                  Your Name
-                </label>
-                <input
-                  ref={nameInputRef}
-                  id="mail-sender-name"
-                  name="senderName"
-                  type="text"
-                  required
-                  maxLength={100}
-                  value={draft.senderName}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, senderName: e.target.value }))}
-                  placeholder="Full name"
-                  aria-invalid={Boolean(fieldErrors.senderName)}
-                  className="mt-2 block w-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
-                />
-                {fieldErrors.senderName ? (
-                  <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
-                    {fieldErrors.senderName}
-                  </p>
-                ) : null}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="mail-sender-email"
-                  className="block text-[11px] font-medium tracking-[0.18em] text-[var(--text-muted)] uppercase"
-                >
-                  Your Email
-                </label>
-                <input
-                  id="mail-sender-email"
-                  name="senderEmail"
-                  type="email"
-                  required
-                  maxLength={200}
-                  value={draft.senderEmail}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, senderEmail: e.target.value }))}
-                  placeholder="you@domain.com"
-                  aria-invalid={Boolean(fieldErrors.senderEmail)}
-                  className="mt-2 block w-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
-                />
-                {fieldErrors.senderEmail ? (
-                  <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
-                    {fieldErrors.senderEmail}
-                  </p>
-                ) : null}
-              </div>
+            <div>
+              <label
+                htmlFor="mail-sender-email"
+                className="block text-[11px] font-medium tracking-[0.18em] text-[var(--text-muted)] uppercase"
+              >
+                Your Email
+              </label>
+              <input
+                ref={emailInputRef}
+                id="mail-sender-email"
+                name="email"
+                type="email"
+                required
+                maxLength={200}
+                value={draft.email}
+                onChange={(e) => setDraft((prev) => ({ ...prev, email: e.target.value }))}
+                placeholder="you@domain.com"
+                aria-invalid={Boolean(fieldErrors.email)}
+                className="mt-2 block w-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
+              />
+              {fieldErrors.email ? (
+                <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
+                  {fieldErrors.email}
+                </p>
+              ) : null}
             </div>
 
             <div>
@@ -362,7 +311,7 @@ export function DirectMailModal({
               <button
                 type="submit"
                 disabled={submitting}
-                className="btn-water btn-water--solid inline-flex min-h-[44px] items-center justify-center gap-2.5 px-6 py-2.5 text-xs font-semibold tracking-[0.16em] uppercase disabled:opacity-60"
+                className="btn-water btn-water--solid inline-flex min-h-[44px] items-center justify-center gap-2.5 px-6 py-2.5 text-xs font-semibold tracking-[0.16em] uppercase disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{submitting ? 'Sending...' : 'Send Message'}</span>

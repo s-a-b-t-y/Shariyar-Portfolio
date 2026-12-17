@@ -1,11 +1,9 @@
 import { NextResponse } from 'next/server';
-import { createDatabaseClient } from '@/lib/db/client';
-import { getSiteSettings } from '@/lib/db/queries';
-import { contactInquiries } from '@/lib/db/schema';
 import {
   escapeHtmlText,
   isValidEmailAddress,
-  validateDirectMailPayload,
+  isValidSenderAddress,
+  validateContactFormPayload,
 } from '@/lib/contact-channels';
 
 const MAX_BODY_BYTES = 32_768;
@@ -36,49 +34,57 @@ function isRateLimited(ip: string, now: number): boolean {
   return false;
 }
 
-async function tryDeliverViaResend(params: {
-  recipientEmail: string;
-  senderName: string;
-  senderEmail: string;
-  subject: string;
-  message: string;
-}): Promise<boolean> {
+function readServerResendConfig():
+  | {
+      ok: true;
+      apiKey: string;
+      fromAddress: string;
+      toAddress: string;
+    }
+  | {
+      ok: false;
+      error: string;
+      missingSecrets: string[];
+    } {
   const apiKey = process.env.RESEND_API_KEY?.trim() ?? '';
-  const fromAddress = process.env.RESEND_FROM_EMAIL?.trim() ?? '';
-  if (!apiKey || !fromAddress) {
-    return false;
+  const fromAddress = (process.env.RESEND_FROM_EMAIL ?? '').replace(/[\r\n\0]+/g, ' ').trim();
+  const toAddress = (process.env.CONTACT_TO_EMAIL ?? '').replace(/[\r\n\0]+/g, ' ').trim();
+
+  const missingSecrets: string[] = [];
+  if (!apiKey) missingSecrets.push('RESEND_API_KEY');
+  if (!fromAddress) missingSecrets.push('RESEND_FROM_EMAIL');
+  if (!toAddress) missingSecrets.push('CONTACT_TO_EMAIL');
+
+  if (missingSecrets.length > 0) {
+    return {
+      ok: false,
+      missingSecrets,
+      error: `Email delivery is not configured yet. Missing server secret(s): ${missingSecrets.join(', ')}.`,
+    };
   }
 
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: fromAddress,
-        to: [params.recipientEmail],
-        reply_to: params.senderEmail,
-        subject: `[Portfolio Inquiry] ${params.subject}`,
-        text: [
-          `From: ${params.senderName} <${params.senderEmail}>`,
-          `Subject: ${params.subject}`,
-          '',
-          params.message,
-        ].join('\n'),
-        html: [
-          `<p><strong>From:</strong> ${escapeHtmlText(params.senderName)} &lt;${escapeHtmlText(params.senderEmail)}&gt;</p>`,
-          `<p><strong>Subject:</strong> ${escapeHtmlText(params.subject)}</p>`,
-          `<hr />`,
-          `<p style="white-space:pre-line">${escapeHtmlText(params.message)}</p>`,
-        ].join(''),
-      }),
-    });
-    return response.ok;
-  } catch {
-    return false;
+  if (!isValidSenderAddress(fromAddress)) {
+    return {
+      ok: false,
+      missingSecrets: [],
+      error: 'Configured RESEND_FROM_EMAIL format is invalid.',
+    };
   }
+
+  if (!isValidEmailAddress(toAddress)) {
+    return {
+      ok: false,
+      missingSecrets: [],
+      error: 'Configured CONTACT_TO_EMAIL address is invalid.',
+    };
+  }
+
+  return {
+    ok: true,
+    apiKey,
+    fromAddress,
+    toAddress,
+  };
 }
 
 export async function POST(request: Request) {
@@ -94,7 +100,7 @@ export async function POST(request: Request) {
   const nowMs = Date.now();
   if (isRateLimited(clientIp, nowMs)) {
     return NextResponse.json(
-      { ok: false, error: 'Too many messages sent recently. Please try again shortly.' },
+      { ok: false, error: 'Too many messages sent recently. Please wait a few minutes and try again.' },
       { status: 429 },
     );
   }
@@ -120,7 +126,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: 'Invalid JSON request.' }, { status: 400 });
   }
 
-  const validation = validateDirectMailPayload(parsedBody);
+  const validation = validateContactFormPayload(parsedBody);
   if (!validation.ok) {
     return NextResponse.json(
       {
@@ -132,66 +138,68 @@ export async function POST(request: Request) {
     );
   }
 
-  const site = getSiteSettings();
-  const recipientEmail = site.contactEmail.trim();
-  if (!isValidEmailAddress(recipientEmail)) {
+  const serverConfig = readServerResendConfig();
+  if (!serverConfig.ok) {
     return NextResponse.json(
-      { ok: false, error: 'Recipient email address is not configured.' },
+      {
+        ok: false,
+        error: serverConfig.error,
+        missingSecrets: serverConfig.missingSecrets,
+      },
       { status: 503 },
     );
   }
 
-  const { senderName, senderEmail, subject, message } = validation.data;
-  const sentViaResend = await tryDeliverViaResend({
-    recipientEmail,
-    senderName,
-    senderEmail,
-    subject,
-    message,
-  });
-  const deliveryChannel: 'stored' | 'resend' = sentViaResend ? 'resend' : 'stored';
+  const { email, subject, message } = validation.data;
 
-  const { db, sqlite } = createDatabaseClient();
   try {
-    sqlite.exec(`
-      CREATE TABLE IF NOT EXISTS contact_inquiries (
-        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-        recipient_email TEXT NOT NULL,
-        sender_name TEXT NOT NULL,
-        sender_email TEXT NOT NULL,
-        subject TEXT NOT NULL,
-        message TEXT NOT NULL,
-        delivery_channel TEXT DEFAULT 'stored' NOT NULL,
-        created_at TEXT NOT NULL
-      );
-    `);
-
-    const inserted = db
-      .insert(contactInquiries)
-      .values({
-        recipientEmail,
-        senderName,
-        senderEmail,
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${serverConfig.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: serverConfig.fromAddress,
+        to: [serverConfig.toAddress],
+        reply_to: email,
         subject,
-        message,
-        deliveryChannel,
-        createdAt: new Date().toISOString(),
-      })
-      .returning({ id: contactInquiries.id })
-      .get();
+        text: [`Visitor Email: ${email}`, `Subject: ${subject}`, '', message].join('\n'),
+        html: [
+          `<p><strong>Visitor Email:</strong> ${escapeHtmlText(email)}</p>`,
+          `<p><strong>Subject:</strong> ${escapeHtmlText(subject)}</p>`,
+          `<hr />`,
+          `<p style="white-space:pre-line">${escapeHtmlText(message)}</p>`,
+        ].join(''),
+      }),
+    });
 
+    if (!response.ok) {
+      let providerMessage = 'Email service could not send the message right now.';
+      try {
+        const errBody = (await response.json()) as { message?: unknown };
+        if (typeof errBody.message === 'string' && errBody.message.trim().length > 0) {
+          providerMessage = errBody.message.trim();
+        }
+      } catch {
+        // Use generic failure message when provider response is non-JSON.
+      }
+      return NextResponse.json(
+        { ok: false, error: providerMessage },
+        { status: 502 },
+      );
+    }
+
+    const result = (await response.json().catch(() => null)) as { id?: unknown } | null;
     return NextResponse.json({
       ok: true,
-      inquiryId: inserted.id,
-      deliveryChannel,
-      recipientEmail,
+      message: 'Message sent',
+      id: typeof result?.id === 'string' ? result.id : null,
     });
   } catch {
     return NextResponse.json(
-      { ok: false, error: 'Unable to save message right now. Please try Gmail or your mail app.' },
-      { status: 500 },
+      { ok: false, error: 'Unable to reach email service right now. Please try again.' },
+      { status: 502 },
     );
-  } finally {
-    sqlite.close();
   }
 }

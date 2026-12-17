@@ -2,6 +2,23 @@ import type { SiteSettingsView } from './portfolio-types';
 
 const BASIC_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
 
+export interface ContactFormDraft {
+  email: string;
+  subject: string;
+  message: string;
+}
+
+export interface ContactFormValidationResult {
+  ok: true;
+  data: ContactFormDraft;
+}
+
+export interface ContactFormValidationError {
+  ok: false;
+  error: string;
+  fieldErrors: Partial<Record<keyof ContactFormDraft, string>>;
+}
+
 export interface DirectMailDraft {
   senderName: string;
   senderEmail: string;
@@ -27,6 +44,15 @@ function stripHeaderControlChars(value: string): string {
 export function isValidEmailAddress(value: string): boolean {
   const cleaned = stripHeaderControlChars(value);
   return cleaned.length >= 5 && cleaned.length <= 200 && BASIC_EMAIL_RE.test(cleaned);
+}
+
+export function isValidSenderAddress(value: string): boolean {
+  const cleaned = stripHeaderControlChars(value);
+  if (!cleaned || cleaned.length > 260) return false;
+  if (isValidEmailAddress(cleaned)) return true;
+  const bracketMatch = /^[^<>]+<\s*([^<>]+)\s*>$/.exec(cleaned);
+  if (!bracketMatch) return false;
+  return isValidEmailAddress(bracketMatch[1]);
 }
 
 export function escapeHtmlText(value: string): string {
@@ -85,6 +111,63 @@ export function buildGmailComposeUrl(options: {
   return url.toString();
 }
 
+export function validateContactFormPayload(
+  raw: unknown,
+): ContactFormValidationResult | ContactFormValidationError {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return {
+      ok: false,
+      error: 'Invalid request payload.',
+      fieldErrors: {},
+    };
+  }
+
+  const record = raw as Record<string, unknown>;
+  const rawEmail =
+    typeof record.email === 'string'
+      ? record.email
+      : typeof record.senderEmail === 'string'
+        ? record.senderEmail
+        : '';
+
+  const email = stripHeaderControlChars(rawEmail);
+  const subject =
+    typeof record.subject === 'string' ? stripHeaderControlChars(record.subject) : '';
+  const message =
+    typeof record.message === 'string'
+      ? record.message.replace(/\r\n/g, '\n').replace(/\0/g, '').trim()
+      : '';
+
+  const fieldErrors: Partial<Record<keyof ContactFormDraft, string>> = {};
+
+  if (!isValidEmailAddress(email)) {
+    fieldErrors.email = 'Please enter a valid email address.';
+  }
+  if (subject.length < 2 || subject.length > 140) {
+    fieldErrors.subject = 'Please enter a subject (2–140 characters).';
+  }
+  if (message.length < 2 || message.length > 3000) {
+    fieldErrors.message = 'Please enter a message (2–3,000 characters).';
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      ok: false,
+      error: 'Please check the highlighted fields before sending.',
+      fieldErrors,
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      email,
+      subject,
+      message,
+    },
+  };
+}
+
 export function validateDirectMailPayload(
   raw: unknown,
 ): DirectMailValidationResult | DirectMailValidationError {
@@ -119,8 +202,8 @@ export function validateDirectMailPayload(
   if (subject.length < 2 || subject.length > 140) {
     fieldErrors.subject = 'Please enter a short subject (2–140 characters).';
   }
-  if (message.length < 10 || message.length > 3000) {
-    fieldErrors.message = 'Please write a message of at least 10 characters (max 3,000).';
+  if (message.length < 2 || message.length > 3000) {
+    fieldErrors.message = 'Please write a message (2–3,000 characters).';
   }
 
   if (Object.keys(fieldErrors).length > 0) {

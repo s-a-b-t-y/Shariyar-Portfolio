@@ -17,9 +17,9 @@ export function PlaceholderFrame({
 
   return (
     <div
-      className={`relative flex w-full flex-col items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-12 text-center ${aspectClassName}`}
+      className={`surface-panel-matte relative flex w-full flex-col items-center justify-center px-6 py-12 text-center ${aspectClassName}`}
     >
-      <div className="mb-4 flex h-11 w-11 items-center justify-center border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
+      <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
         <Icon className="h-5 w-5" aria-hidden="true" />
       </div>
       <p className="font-[family-name:var(--font-display)] text-base font-medium tracking-wide text-[var(--text-primary)] uppercase">

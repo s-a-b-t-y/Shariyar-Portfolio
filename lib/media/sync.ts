@@ -1,8 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { eq } from 'drizzle-orm';
-import { createDatabaseClient } from '../db/client';
-import { mediaAssets, shoots, siteSettings } from '../db/schema';
+import type {
+  CollaboratorItem,
+  MediaItem,
+  PortfolioCatalogData,
+  ShootItem,
+  SiteSettingsView,
+} from '../portfolio-types';
 import {
   ALLOWED_KINDS_BY_SECTION,
   EXAMPLE_SHOOT_SLUG,
@@ -33,14 +37,15 @@ export interface UnsupportedFileReport {
 }
 
 export interface SyncReport {
-  databasePath: string;
   mediaRoot: string;
   contentRoot: string;
-  assetsAdded: number;
-  assetsUpdated: number;
-  assetsUnchanged: number;
-  assetsMarkedUnavailable: number;
-  shootsUpserted: number;
+  totalAssetsFound: number;
+  photographyCount: number;
+  publishedShootsCount: number;
+  draftShootsCount: number;
+  collaboratorsCount: number;
+  heroSelected: string | null;
+  showreelSelected: string | null;
   awaitingMetadataShoots: string[];
   invalidShootDirectories: string[];
   unsupportedFiles: UnsupportedFileReport[];
@@ -50,20 +55,11 @@ export interface SyncReport {
 export interface SyncOptions {
   mediaRoot?: string;
   contentRoot?: string;
-  databasePath?: string;
 }
 
-interface PreparedAssetRecord {
-  publicPath: string;
-  filename: string;
-  mediaKind: MediaKind;
-  section: MediaSection;
-  shootSlug: string | null;
-  altText: string;
-  caption: string;
-  posterPath: string | null;
-  sortOrder: number;
-  isSelected: boolean;
+export interface PortfolioScanResult {
+  catalog: PortfolioCatalogData;
+  report: SyncReport;
 }
 
 function scanFlatSection(
@@ -158,7 +154,31 @@ function resolveSlotSelection(
   return null;
 }
 
-export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
+function resolveTrackedBrandFallback(filename: string): string | null {
+  const cleaned = filename.trim();
+  if (!cleaned) return null;
+  const trackedCandidate = path.join(process.cwd(), 'public', 'brand', cleaned);
+  if (fs.existsSync(trackedCandidate)) {
+    return toSafePublicUrl(['brand', cleaned]);
+  }
+  return null;
+}
+
+function resolveAttachmentPortraitFallback(): string | null {
+  const attachmentCandidate = path.join(
+    process.cwd(),
+    'public',
+    'assets',
+    'aistudio',
+    'image_d83310c8.png',
+  );
+  if (fs.existsSync(attachmentCandidate)) {
+    return toSafePublicUrl(['assets', 'aistudio', 'image_d83310c8.png']);
+  }
+  return null;
+}
+
+export function scanPortfolioCatalog(options: SyncOptions = {}): PortfolioScanResult {
   const mediaRoot = path.resolve(options.mediaRoot ?? path.join(process.cwd(), 'public', 'media'));
   const contentRoot = path.resolve(options.contentRoot ?? path.join(process.cwd(), 'content'));
   const siteConfig = loadSiteConfig(path.join(contentRoot, 'site.json'));
@@ -211,6 +231,50 @@ export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
     warnings,
   );
 
+  const logoPath =
+    selectedLogo?.publicPath ??
+    resolveTrackedBrandFallback(siteConfig.media.logo) ??
+    resolveTrackedBrandFallback('kts-logo.png');
+  const faviconPath =
+    selectedFavicon?.publicPath ??
+    resolveTrackedBrandFallback(siteConfig.media.favicon) ??
+    resolveTrackedBrandFallback('kts-favicon.png') ??
+    logoPath;
+
+  const fallbackAttachmentPortrait = !selectedPortrait
+    ? resolveAttachmentPortraitFallback()
+    : null;
+
+  const portraitMedia: MediaItem | null = selectedPortrait
+    ? {
+        id: 1,
+        publicPath: selectedPortrait.publicPath,
+        filename: selectedPortrait.filename,
+        mediaKind: 'image',
+        section: 'profile',
+        altText:
+          siteConfig.media.portrait.alt ||
+          (siteConfig.siteName ? `${siteConfig.siteName} portrait` : 'Profile portrait'),
+        caption: '',
+        posterPath: null,
+        sortOrder: 0,
+      }
+    : fallbackAttachmentPortrait
+      ? {
+          id: 1,
+          publicPath: fallbackAttachmentPortrait,
+          filename: path.basename(fallbackAttachmentPortrait),
+          mediaKind: 'image',
+          section: 'profile',
+          altText:
+            siteConfig.media.portrait.alt ||
+            (siteConfig.siteName ? `${siteConfig.siteName} portrait` : 'Profile portrait'),
+          caption: '',
+          posterPath: null,
+          sortOrder: 0,
+        }
+      : null;
+
   const collaboratorConfigByPath = new Map<string, { name: string; url: string; order: number }>();
   siteConfig.collaborators.forEach((item, idx) => {
     const matched = matchConfiguredFilename(item.file, collaboratorFiles);
@@ -229,6 +293,26 @@ export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
     }
   });
 
+  const resolvedCollaborators: Array<CollaboratorItem & { order: number }> = [];
+  let naturalCollabIdx = 0;
+  for (const file of collaboratorFiles) {
+    const explicit = collaboratorConfigByPath.get(file.publicPath);
+    const derivedName =
+      explicit?.name ||
+      path
+        .basename(file.filename, path.extname(file.filename))
+        .replace(/[-_]+/g, ' ')
+        .trim();
+    const order = explicit ? explicit.order : siteConfig.collaborators.length + naturalCollabIdx++;
+    resolvedCollaborators.push({
+      name: derivedName,
+      logoPath: file.publicPath,
+      url: explicit?.url ?? '',
+      order,
+    });
+  }
+  resolvedCollaborators.sort((a, b) => a.order - b.order);
+
   const selectedHero = resolveSlotSelection(
     'media.hero.file',
     siteConfig.media.hero.file,
@@ -243,6 +327,21 @@ export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
         heroPosterCandidates,
         warnings,
       )
+    : null;
+
+  const heroMedia: MediaItem | null = selectedHero
+    ? {
+        id: 2,
+        publicPath: selectedHero.publicPath,
+        filename: selectedHero.filename,
+        mediaKind: selectedHero.mediaKind,
+        section: 'hero',
+        altText: siteConfig.media.hero.alt || siteConfig.siteName,
+        caption: '',
+        posterPath:
+          selectedHero.mediaKind === 'video' ? (selectedHeroPoster?.publicPath ?? null) : null,
+        sortOrder: 0,
+      }
     : null;
 
   const showreelVideos = showreelFiles.filter((f) => f.mediaKind === 'video');
@@ -260,96 +359,19 @@ export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
     warnings,
   );
 
-  const preparedAssets: PreparedAssetRecord[] = [];
-
-  brandFiles.forEach((file, index) => {
-    const isLogo = selectedLogo?.publicPath === file.publicPath;
-    const isFavicon = selectedFavicon?.publicPath === file.publicPath;
-    preparedAssets.push({
-      publicPath: file.publicPath,
-      filename: file.filename,
-      mediaKind: file.mediaKind,
-      section: 'brand',
-      shootSlug: null,
-      altText: isLogo && siteConfig.siteName ? `${siteConfig.siteName} logo` : '',
-      caption: '',
-      posterPath: null,
-      sortOrder: index,
-      isSelected: isLogo || isFavicon,
-    });
-  });
-
-  profileFiles.forEach((file, index) => {
-    const isSelected = selectedPortrait?.publicPath === file.publicPath;
-    preparedAssets.push({
-      publicPath: file.publicPath,
-      filename: file.filename,
-      mediaKind: file.mediaKind,
-      section: 'profile',
-      shootSlug: null,
-      altText:
-        isSelected && siteConfig.media.portrait.alt
-          ? siteConfig.media.portrait.alt
-          : isSelected && siteConfig.siteName
-            ? `${siteConfig.siteName} portrait`
-            : '',
-      caption: '',
-      posterPath: null,
-      sortOrder: index,
-      isSelected,
-    });
-  });
-
-  const resolvedCollaborators: Array<{ name: string; logoPath: string; url: string; order: number }> = [];
-  let naturalCollabIdx = 0;
-  for (const file of collaboratorFiles) {
-    const explicit = collaboratorConfigByPath.get(file.publicPath);
-    const derivedName =
-      explicit?.name ||
-      path
-        .basename(file.filename, path.extname(file.filename))
-        .replace(/[-_]+/g, ' ')
-        .trim();
-    const order = explicit ? explicit.order : siteConfig.collaborators.length + naturalCollabIdx++;
-    preparedAssets.push({
-      publicPath: file.publicPath,
-      filename: file.filename,
-      mediaKind: file.mediaKind,
-      section: 'collaborator',
-      shootSlug: null,
-      altText: derivedName,
-      caption: '',
-      posterPath: null,
-      sortOrder: order,
-      isSelected: true,
-    });
-    resolvedCollaborators.push({
-      name: derivedName,
-      logoPath: file.publicPath,
-      url: explicit?.url ?? '',
-      order,
-    });
-  }
-  resolvedCollaborators.sort((a, b) => a.order - b.order);
-
-  heroFiles.forEach((file, index) => {
-    const isSelected = selectedHero?.publicPath === file.publicPath;
-    preparedAssets.push({
-      publicPath: file.publicPath,
-      filename: file.filename,
-      mediaKind: file.mediaKind,
-      section: 'hero',
-      shootSlug: null,
-      altText: isSelected ? siteConfig.media.hero.alt : '',
-      caption: '',
-      posterPath:
-        isSelected && file.mediaKind === 'video'
-          ? (selectedHeroPoster?.publicPath ?? null)
-          : null,
-      sortOrder: index,
-      isSelected,
-    });
-  });
+  const showreelMedia: MediaItem | null = selectedShowreel
+    ? {
+        id: 3,
+        publicPath: selectedShowreel.publicPath,
+        filename: selectedShowreel.filename,
+        mediaKind: selectedShowreel.mediaKind,
+        section: 'showreel',
+        altText: siteConfig.media.showreel.alt || 'Showreel',
+        caption: siteConfig.media.showreel.caption,
+        posterPath: selectedShowreelPoster?.publicPath ?? null,
+        sortOrder: 0,
+      }
+    : null;
 
   const photoConfigByPath = new Map<string, { order: number; alt: string; caption: string }>();
   siteConfig.photography.forEach((item, idx) => {
@@ -369,42 +391,24 @@ export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
     }
   });
 
-  const configuredCount = siteConfig.photography.length;
+  const configuredPhotoCount = siteConfig.photography.length;
   let naturalPhotoOffset = 0;
-  for (const file of photographyFiles) {
-    const explicit = photoConfigByPath.get(file.publicPath);
-    preparedAssets.push({
-      publicPath: file.publicPath,
-      filename: file.filename,
-      mediaKind: file.mediaKind,
-      section: 'photography',
-      shootSlug: null,
-      altText: explicit?.alt ?? '',
-      caption: explicit?.caption ?? '',
-      posterPath: null,
-      sortOrder: explicit ? explicit.order : configuredCount + naturalPhotoOffset++,
-      isSelected: true,
-    });
-  }
-
-  showreelFiles.forEach((file, index) => {
-    const isSelected = selectedShowreel?.publicPath === file.publicPath;
-    preparedAssets.push({
-      publicPath: file.publicPath,
-      filename: file.filename,
-      mediaKind: file.mediaKind,
-      section: 'showreel',
-      shootSlug: null,
-      altText: isSelected ? siteConfig.media.showreel.alt : '',
-      caption: isSelected ? siteConfig.media.showreel.caption : '',
-      posterPath:
-        isSelected && file.mediaKind === 'video'
-          ? (selectedShowreelPoster?.publicPath ?? null)
-          : null,
-      sortOrder: index,
-      isSelected: isSelected || selectedShowreelPoster?.publicPath === file.publicPath,
-    });
-  });
+  const photography: MediaItem[] = photographyFiles
+    .map((file, idx) => {
+      const explicit = photoConfigByPath.get(file.publicPath);
+      return {
+        id: idx + 100,
+        publicPath: file.publicPath,
+        filename: file.filename,
+        mediaKind: file.mediaKind,
+        section: 'photography',
+        altText: explicit?.alt || file.filename,
+        caption: explicit?.caption ?? '',
+        posterPath: null,
+        sortOrder: explicit ? explicit.order : configuredPhotoCount + naturalPhotoOffset++,
+      };
+    })
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
 
   // Discover shoot folders on disk under public/media/shoot/
   const shootMediaRoot = resolveInsideRoot(mediaRoot, 'shoot');
@@ -436,12 +440,13 @@ export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
   }
   awaitingMetadataShoots.sort(naturalCompare);
 
-  const preparedShoots: Array<{
-    config: ShootConfig;
-    coverPublicPath: string | null;
-  }> = [];
+  const publishedShoots: ShootItem[] = [];
+  let draftShootsCount = 0;
+  let shootAssetsCount = 0;
+  let nextId = 1000;
 
-  for (const cfg of shootConfigs) {
+  for (let shootIdx = 0; shootIdx < shootConfigs.length; shootIdx++) {
+    const cfg = shootConfigs[shootIdx];
     const shootBaseRel = path.posix.join('shoot', cfg.slug);
     const photos = scanFlatSection(
       mediaRoot,
@@ -465,6 +470,8 @@ export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
       unsupportedFiles,
     );
 
+    shootAssetsCount += photos.length + videos.length + posters.length;
+
     let coverPublicPath: string | null = null;
     if (cfg.cover) {
       const matchedPoster = matchConfiguredFilename(cfg.cover, posters);
@@ -481,21 +488,6 @@ export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
     } else if (photos.length > 0 && posters.length === 0) {
       coverPublicPath = photos[0].publicPath;
     }
-
-    posters.forEach((poster, idx) => {
-      preparedAssets.push({
-        publicPath: poster.publicPath,
-        filename: poster.filename,
-        mediaKind: poster.mediaKind,
-        section: 'shoot_poster',
-        shootSlug: cfg.slug,
-        altText: '',
-        caption: '',
-        posterPath: null,
-        sortOrder: idx,
-        isSelected: coverPublicPath === poster.publicPath,
-      });
-    });
 
     const explicitPhotoMap = new Map<string, { order: number; alt: string; caption: string }>();
     cfg.photos.forEach((item, idx) => {
@@ -516,21 +508,22 @@ export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
     });
 
     let photoExtraIdx = 0;
-    for (const photo of photos) {
-      const explicit = explicitPhotoMap.get(photo.publicPath);
-      preparedAssets.push({
-        publicPath: photo.publicPath,
-        filename: photo.filename,
-        mediaKind: photo.mediaKind,
-        section: 'shoot_photo',
-        shootSlug: cfg.slug,
-        altText: explicit?.alt ?? '',
-        caption: explicit?.caption ?? '',
-        posterPath: null,
-        sortOrder: explicit ? explicit.order : cfg.photos.length + photoExtraIdx++,
-        isSelected: coverPublicPath === photo.publicPath,
-      });
-    }
+    const mappedPhotos: MediaItem[] = photos
+      .map((photo) => {
+        const explicit = explicitPhotoMap.get(photo.publicPath);
+        return {
+          id: nextId++,
+          publicPath: photo.publicPath,
+          filename: photo.filename,
+          mediaKind: photo.mediaKind,
+          section: 'shoot_photo',
+          altText: explicit?.alt ?? '',
+          caption: explicit?.caption ?? '',
+          posterPath: null,
+          sortOrder: explicit ? explicit.order : cfg.photos.length + photoExtraIdx++,
+        };
+      })
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
 
     const explicitVideoMap = new Map<
       string,
@@ -563,256 +556,125 @@ export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
     }
 
     let videoExtraIdx = 0;
-    for (const video of videos) {
-      const explicit = explicitVideoMap.get(video.publicPath);
-      let resolvedPoster: string | null = null;
-      if (explicit?.poster) {
-        const matchedPoster = matchConfiguredFilename(explicit.poster, posters);
-        if (matchedPoster) {
-          resolvedPoster = matchedPoster.publicPath;
+    const mappedVideos: MediaItem[] = videos
+      .map((video) => {
+        const explicit = explicitVideoMap.get(video.publicPath);
+        let resolvedPoster: string | null = null;
+        if (explicit?.poster) {
+          const matchedPoster = matchConfiguredFilename(explicit.poster, posters);
+          if (matchedPoster) {
+            resolvedPoster = matchedPoster.publicPath;
+          } else {
+            warnings.push(
+              `Shoot "${cfg.slug}" video "${video.filename}" poster "${explicit.poster}" was not found in posters/.`,
+            );
+          }
         } else {
-          warnings.push(
-            `Shoot "${cfg.slug}" video "${video.filename}" poster "${explicit.poster}" was not found in posters/.`,
-          );
+          const stem = path.basename(video.filename, path.extname(video.filename)).toLowerCase();
+          resolvedPoster = postersByStem.get(stem)?.publicPath ?? null;
         }
-      } else {
-        const stem = path.basename(video.filename, path.extname(video.filename)).toLowerCase();
-        resolvedPoster = postersByStem.get(stem)?.publicPath ?? null;
-      }
 
-      preparedAssets.push({
-        publicPath: video.publicPath,
-        filename: video.filename,
-        mediaKind: video.mediaKind,
-        section: 'shoot_video',
-        shootSlug: cfg.slug,
-        altText: explicit?.alt ?? '',
-        caption: explicit?.caption ?? '',
-        posterPath: resolvedPoster,
-        sortOrder: explicit ? explicit.order : cfg.videos.length + videoExtraIdx++,
-        isSelected: true,
-      });
+        return {
+          id: nextId++,
+          publicPath: video.publicPath,
+          filename: video.filename,
+          mediaKind: video.mediaKind,
+          section: 'shoot_video',
+          altText: explicit?.alt ?? '',
+          caption: explicit?.caption ?? '',
+          posterPath: resolvedPoster,
+          sortOrder: explicit ? explicit.order : cfg.videos.length + videoExtraIdx++,
+        };
+      })
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+
+    if (!cfg.published) {
+      draftShootsCount++;
+      continue;
     }
 
-    preparedShoots.push({ config: cfg, coverPublicPath });
-  }
-
-  const { db, sqlite, dbPath } = createDatabaseClient(options.databasePath);
-  const now = new Date().toISOString();
-
-  let assetsAdded = 0;
-  let assetsUpdated = 0;
-  let assetsUnchanged = 0;
-  let assetsMarkedUnavailable = 0;
-  let shootsUpserted = 0;
-
-  try {
-    db.transaction((tx) => {
-      const siteValues = {
-        id: 1,
-        siteName: siteConfig.siteName,
-        professionalTitle: siteConfig.professionalTitle,
-        location: siteConfig.location,
-        bio: siteConfig.bio,
-        availabilityNote: siteConfig.availabilityNote,
-        skills: JSON.stringify(siteConfig.skills),
-        experience: JSON.stringify(siteConfig.experience),
-        collaborators: JSON.stringify(
-          resolvedCollaborators.map(({ name, logoPath, url }) => ({
-            name,
-            logoPath,
-            url,
-          })),
-        ),
-        contactEmail: siteConfig.contact.email,
-        contactPhone: siteConfig.contact.phone,
-        whatsapp: siteConfig.contact.whatsapp,
-        representation: siteConfig.contact.representation,
-        socialLinks: JSON.stringify(siteConfig.contact.socials),
-        logoPath: selectedLogo?.publicPath ?? null,
-        faviconPath: selectedFavicon?.publicPath ?? null,
-        portraitPath: selectedPortrait?.publicPath ?? null,
-        heroMediaPath: selectedHero?.publicPath ?? null,
-        heroPosterPath: selectedHeroPoster?.publicPath ?? null,
-        showreelPath: selectedShowreel?.publicPath ?? null,
-        showreelPosterPath: selectedShowreelPoster?.publicPath ?? null,
-        updatedAt: now,
-      };
-
-      const existingSite = tx.select().from(siteSettings).where(eq(siteSettings.id, 1)).get();
-      if (!existingSite) {
-        tx.insert(siteSettings).values(siteValues).run();
-      } else {
-        tx.update(siteSettings).set(siteValues).where(eq(siteSettings.id, 1)).run();
-      }
-
-      const existingShoots = tx.select().from(shoots).all();
-      const existingShootsBySlug = new Map(existingShoots.map((s) => [s.slug, s]));
-      const shootIdBySlug = new Map<string, number>();
-
-      for (const item of preparedShoots) {
-        const { config: cfg, coverPublicPath } = item;
-        const status = cfg.published ? 'published' : 'draft';
-        const existing = existingShootsBySlug.get(cfg.slug);
-
-        if (!existing) {
-          const inserted = tx
-            .insert(shoots)
-            .values({
-              slug: cfg.slug,
-              title: cfg.title,
-              category: cfg.category,
-              year: cfg.year,
-              role: cfg.role,
-              description: cfg.description,
-              coverPath: coverPublicPath,
-              sortOrder: cfg.displayOrder,
-              status,
-              updatedAt: now,
-            })
-            .returning({ id: shoots.id })
-            .get();
-          shootIdBySlug.set(cfg.slug, inserted.id);
-          shootsUpserted++;
-        } else {
-          shootIdBySlug.set(cfg.slug, existing.id);
-          const changed =
-            existing.title !== cfg.title ||
-            existing.category !== cfg.category ||
-            existing.year !== cfg.year ||
-            existing.role !== cfg.role ||
-            existing.description !== cfg.description ||
-            existing.coverPath !== coverPublicPath ||
-            existing.sortOrder !== cfg.displayOrder ||
-            existing.status !== status;
-
-          if (changed) {
-            tx.update(shoots)
-              .set({
-                title: cfg.title,
-                category: cfg.category,
-                year: cfg.year,
-                role: cfg.role,
-                description: cfg.description,
-                coverPath: coverPublicPath,
-                sortOrder: cfg.displayOrder,
-                status,
-                updatedAt: now,
-              })
-              .where(eq(shoots.id, existing.id))
-              .run();
-            shootsUpserted++;
-          }
-        }
-      }
-
-      const activeSlugs = new Set(preparedShoots.map((s) => s.config.slug));
-      for (const existing of existingShoots) {
-        if (!activeSlugs.has(existing.slug) && existing.status === 'published') {
-          tx.update(shoots)
-            .set({ status: 'draft', updatedAt: now })
-            .where(eq(shoots.id, existing.id))
-            .run();
-        }
-      }
-
-      const existingAssets = tx.select().from(mediaAssets).all();
-      const existingByPath = new Map(existingAssets.map((a) => [a.publicPath, a]));
-      const seenPublicPaths = new Set<string>();
-
-      for (const asset of preparedAssets) {
-        seenPublicPaths.add(asset.publicPath);
-        const shootId = asset.shootSlug
-          ? (shootIdBySlug.get(asset.shootSlug) ?? null)
-          : null;
-        const existing = existingByPath.get(asset.publicPath);
-
-        if (!existing) {
-          tx.insert(mediaAssets)
-            .values({
-              publicPath: asset.publicPath,
-              filename: asset.filename,
-              mediaKind: asset.mediaKind,
-              section: asset.section,
-              shootId,
-              altText: asset.altText,
-              caption: asset.caption,
-              posterPath: asset.posterPath,
-              sortOrder: asset.sortOrder,
-              available: true,
-              isSelected: asset.isSelected,
-              createdAt: now,
-              updatedAt: now,
-            })
-            .run();
-          assetsAdded++;
-        } else {
-          const changed =
-            existing.filename !== asset.filename ||
-            existing.mediaKind !== asset.mediaKind ||
-            existing.section !== asset.section ||
-            existing.shootId !== shootId ||
-            existing.altText !== asset.altText ||
-            existing.caption !== asset.caption ||
-            existing.posterPath !== asset.posterPath ||
-            existing.sortOrder !== asset.sortOrder ||
-            existing.available !== true ||
-            existing.isSelected !== asset.isSelected;
-
-          if (changed) {
-            tx.update(mediaAssets)
-              .set({
-                filename: asset.filename,
-                mediaKind: asset.mediaKind,
-                section: asset.section,
-                shootId,
-                altText: asset.altText,
-                caption: asset.caption,
-                posterPath: asset.posterPath,
-                sortOrder: asset.sortOrder,
-                available: true,
-                isSelected: asset.isSelected,
-                updatedAt: now,
-              })
-              .where(eq(mediaAssets.id, existing.id))
-              .run();
-            assetsUpdated++;
-          } else {
-            assetsUnchanged++;
-          }
-        }
-      }
-
-      for (const existing of existingAssets) {
-        if (!seenPublicPaths.has(existing.publicPath) && existing.available) {
-          tx.update(mediaAssets)
-            .set({
-              available: false,
-              isSelected: false,
-              updatedAt: now,
-            })
-            .where(eq(mediaAssets.id, existing.id))
-            .run();
-          assetsMarkedUnavailable++;
-        }
-      }
+    publishedShoots.push({
+      id: shootIdx + 1,
+      slug: cfg.slug,
+      title: cfg.title,
+      category: cfg.category,
+      year: cfg.year,
+      role: cfg.role,
+      description: cfg.description,
+      coverPath: coverPublicPath,
+      sortOrder: cfg.displayOrder,
+      photos: mappedPhotos,
+      videos: mappedVideos,
     });
-  } finally {
-    sqlite.close();
   }
+
+  publishedShoots.sort(
+    (a, b) =>
+      a.sortOrder - b.sortOrder ||
+      b.year.localeCompare(a.year) ||
+      a.title.localeCompare(b.title),
+  );
+
+  const site: SiteSettingsView = {
+    siteName: siteConfig.siteName,
+    professionalTitle: siteConfig.professionalTitle || 'Cinematographer & Video Editor',
+    location: siteConfig.location,
+    bio: siteConfig.bio,
+    availabilityNote: siteConfig.availabilityNote,
+    skills: siteConfig.skills,
+    experience: siteConfig.experience,
+    collaborators: resolvedCollaborators.map(({ name, logoPath: cLogo, url }) => ({
+      name,
+      logoPath: cLogo,
+      url,
+    })),
+    contactEmail: siteConfig.contact.email,
+    contactPhone: siteConfig.contact.phone,
+    whatsapp: siteConfig.contact.whatsapp,
+    representation: siteConfig.contact.representation,
+    socialLinks: siteConfig.contact.socials.filter((item) => item.url.trim().length > 0),
+    logoPath,
+    faviconPath,
+    portraitMedia,
+    heroMedia,
+    heroPosterPath: selectedHeroPoster?.publicPath ?? heroMedia?.posterPath ?? null,
+    showreelMedia,
+    showreelPosterPath: selectedShowreelPoster?.publicPath ?? showreelMedia?.posterPath ?? null,
+  };
+
+  const totalAssetsFound =
+    brandFiles.length +
+    profileFiles.length +
+    collaboratorFiles.length +
+    heroFiles.length +
+    photographyFiles.length +
+    showreelFiles.length +
+    shootAssetsCount;
 
   return {
-    databasePath: dbPath,
-    mediaRoot,
-    contentRoot,
-    assetsAdded,
-    assetsUpdated,
-    assetsUnchanged,
-    assetsMarkedUnavailable,
-    shootsUpserted,
-    awaitingMetadataShoots,
-    invalidShootDirectories,
-    unsupportedFiles,
-    warnings,
+    catalog: {
+      site,
+      shoots: publishedShoots,
+      photography,
+    },
+    report: {
+      mediaRoot,
+      contentRoot,
+      totalAssetsFound,
+      photographyCount: photography.length,
+      publishedShootsCount: publishedShoots.length,
+      draftShootsCount,
+      collaboratorsCount: resolvedCollaborators.length,
+      heroSelected: selectedHero?.publicPath ?? null,
+      showreelSelected: selectedShowreel?.publicPath ?? null,
+      awaitingMetadataShoots,
+      invalidShootDirectories,
+      unsupportedFiles,
+      warnings,
+    },
   };
+}
+
+export function syncPortfolioMedia(options: SyncOptions = {}): SyncReport {
+  return scanPortfolioCatalog(options).report;
 }

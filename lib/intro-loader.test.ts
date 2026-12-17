@@ -2,9 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeIntroSchedule,
+  hasSeenHeroRevealSession,
   hasSeenIntroSession,
+  HERO_REVEAL_SESSION_KEY,
   INTRO_SESSION_KEY,
+  markHeroRevealSessionSeen,
   markIntroSessionSeen,
+  splitHeroDisplayName,
 } from './intro-loader';
 
 test('normal load schedule completes within 800-1000ms and caps fallback under 1.5s', () => {
@@ -62,6 +66,12 @@ test('session storage helpers tolerate missing or throwing storage safely', () =
   assert.equal(map.get(INTRO_SESSION_KEY), '1');
   assert.equal(hasSeenIntroSession(memoryStorage), true);
 
+  assert.equal(hasSeenHeroRevealSession(null), false);
+  assert.equal(hasSeenHeroRevealSession(memoryStorage), false);
+  markHeroRevealSessionSeen(memoryStorage);
+  assert.equal(map.get(HERO_REVEAL_SESSION_KEY), '1');
+  assert.equal(hasSeenHeroRevealSession(memoryStorage), true);
+
   const brokenStorage = {
     getItem: () => {
       throw new Error('Blocked');
@@ -72,4 +82,14 @@ test('session storage helpers tolerate missing or throwing storage safely', () =
   };
   assert.doesNotThrow(() => markIntroSessionSeen(brokenStorage));
   assert.equal(hasSeenIntroSession(brokenStorage), false);
+  assert.doesNotThrow(() => markHeroRevealSessionSeen(brokenStorage));
+  assert.equal(hasSeenHeroRevealSession(brokenStorage), false);
+});
+
+test('splitHeroDisplayName breaks KHONDOKAR THANVIR SHARIA cleanly into two display lines', () => {
+  assert.deepEqual(splitHeroDisplayName('KHONDOKAR THANVIR SHARIA'), [
+    'KHONDOKAR',
+    'THANVIR SHARIA',
+  ]);
+  assert.deepEqual(splitHeroDisplayName('SINGLE'), ['SINGLE', null]);
 });

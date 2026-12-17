@@ -4,14 +4,16 @@ import { syncPortfolioMedia } from '../lib/media/sync';
 function main() {
   const report = syncPortfolioMedia();
 
-  console.log('Portfolio Media Sync Summary');
-  console.log(`- Database: ${report.databasePath}`);
+  console.log('Portfolio Media Validation Summary');
   console.log(`- Media root: ${report.mediaRoot}`);
-  console.log(`- Assets added: ${report.assetsAdded}`);
-  console.log(`- Assets updated: ${report.assetsUpdated}`);
-  console.log(`- Assets unchanged: ${report.assetsUnchanged}`);
-  console.log(`- Assets marked unavailable: ${report.assetsMarkedUnavailable}`);
-  console.log(`- Shoots upserted: ${report.shootsUpserted}`);
+  console.log(`- Content root: ${report.contentRoot}`);
+  console.log(`- Total valid media files: ${report.totalAssetsFound}`);
+  console.log(`- Photography items: ${report.photographyCount}`);
+  console.log(`- Published shoots: ${report.publishedShootsCount}`);
+  console.log(`- Draft shoots: ${report.draftShootsCount}`);
+  console.log(`- Collaborator logos: ${report.collaboratorsCount}`);
+  console.log(`- Hero cover media: ${report.heroSelected ?? '(none)'}`);
+  console.log(`- Main showreel: ${report.showreelSelected ?? '(none)'}`);
 
   if (report.awaitingMetadataShoots.length > 0) {
     console.log('\nShoot directories awaiting metadata (content/shoots/<slug>.json):');
@@ -46,7 +48,7 @@ try {
   main();
 } catch (error) {
   console.error(
-    'Media sync failed (no partial database changes committed):',
+    'Media validation failed:',
     error instanceof Error ? error.message : error,
   );
   process.exit(1);

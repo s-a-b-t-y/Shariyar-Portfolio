@@ -128,7 +128,7 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
           </div>
 
           {site.showreelMedia && site.showreelMedia.mediaKind === 'video' ? (
-            <div className="overflow-hidden border border-[var(--border-hairline)] bg-black">
+            <div className="surface-panel-matte overflow-hidden bg-black">
               <video
                 src={site.showreelMedia.publicPath}
                 poster={site.showreelPosterPath ?? undefined}
@@ -309,9 +309,9 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
           role="dialog"
           aria-modal="true"
           aria-label={activeShoot.title}
-          className="fixed inset-0 z-50 overflow-y-auto bg-[#151515]/95 p-4 backdrop-blur-sm md:p-8"
+          className="fixed inset-0 z-50 overflow-y-auto bg-[#16171A]/95 p-4 backdrop-blur-sm md:p-8"
         >
-          <div className="mx-auto max-w-5xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+          <div className="surface-panel-matte mx-auto max-w-5xl overflow-hidden">
             <div className="flex items-start justify-between gap-4 border-b border-[var(--border-hairline)] p-6">
               <div>
                 <p className="flex flex-wrap items-center gap-2 text-xs tracking-wider text-[var(--text-secondary)] uppercase">

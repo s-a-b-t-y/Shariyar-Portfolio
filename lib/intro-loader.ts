@@ -1,4 +1,5 @@
 export const INTRO_SESSION_KEY = 'portfolio_intro_seen';
+export const HERO_REVEAL_SESSION_KEY = 'portfolio_hero_reveal_seen';
 
 export interface IntroTimings {
   exitStartMs: number;
@@ -84,4 +85,34 @@ export function markIntroSessionSeen(
   } catch {
     // Ignore storage quota/privacy mode errors
   }
+}
+
+export function hasSeenHeroRevealSession(
+  storage?: Pick<Storage, 'getItem'> | null,
+): boolean {
+  if (!storage) return false;
+  try {
+    return storage.getItem(HERO_REVEAL_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markHeroRevealSessionSeen(
+  storage?: Pick<Storage, 'setItem'> | null,
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(HERO_REVEAL_SESSION_KEY, '1');
+  } catch {
+    // Ignore storage quota/privacy mode errors
+  }
+}
+
+export function splitHeroDisplayName(brandName: string): [string, string | null] {
+  const words = brandName.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 1) {
+    return [words[0] || 'Studio Archive', null];
+  }
+  return [words[0], words.slice(1).join(' ')];
 }

@@ -9,16 +9,6 @@ coverage/
 .env*
 !.env.example
 
-# SQLite database files and journals / WAL files
-data/*.sqlite
-data/*.sqlite-*
-data/*.db
-data/*.db-*
-*.sqlite
-*.sqlite-wal
-*.sqlite-shm
-*.sqlite-journal
-
 # Client media binaries (kept separate from source by default, except brand, profile & photography assets)
 public/media/**/*
 !public/media/**/

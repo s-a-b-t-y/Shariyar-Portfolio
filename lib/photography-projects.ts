@@ -8,6 +8,7 @@ export interface ParsedPhotographyProject {
   seriesLabel: string;
   description: string;
   filterKey: Exclude<PhotographyFilterKey, 'all'>;
+  objectPosition: string;
 }
 
 function classifySeriesKey(seriesLabel: string): Exclude<PhotographyFilterKey, 'all'> {
@@ -26,6 +27,39 @@ function formatFilenameFallbackTitle(filename: string): string {
     .trim();
 }
 
+export function resolvePhotographyFocalPosition(
+  item: Pick<MediaItem, 'filename' | 'altText' | 'caption'>,
+  filterKey: Exclude<PhotographyFilterKey, 'all'>,
+): string {
+  const haystack = `${item.filename} ${item.altText} ${item.caption}`.toLowerCase();
+
+  if (haystack.includes('cafe-table') || haystack.includes('ceramic')) {
+    return '50% 62%';
+  }
+  if (haystack.includes('green-screen') || haystack.includes('chroma')) {
+    return '50% 56%';
+  }
+  if (haystack.includes('lcd') || haystack.includes('frame within frame')) {
+    return '50% 52%';
+  }
+  if (haystack.includes('crimson') || haystack.includes('bamboo') || haystack.includes('pine')) {
+    return '50% 20%';
+  }
+  if (haystack.includes('bridge') || haystack.includes('scouting portrait')) {
+    return '50% 22%';
+  }
+  if (haystack.includes('ronin') || haystack.includes('corridor')) {
+    return '50% 38%';
+  }
+  if (filterKey === 'portrait') {
+    return '50% 20%';
+  }
+  if (filterKey === 'location-still') {
+    return '50% 45%';
+  }
+  return '50% 46%';
+}
+
 export function parsePhotographyProject(item: MediaItem): ParsedPhotographyProject {
   const title = item.altText.trim() || formatFilenameFallbackTitle(item.filename) || 'Untitled Frame';
   const rawCaption = item.caption.trim();
@@ -34,12 +68,14 @@ export function parsePhotographyProject(item: MediaItem): ParsedPhotographyProje
   if (separatorIdx !== -1) {
     const seriesLabel = rawCaption.slice(0, separatorIdx).trim() || 'Selected Work';
     const description = rawCaption.slice(separatorIdx + 1).trim();
+    const filterKey = classifySeriesKey(seriesLabel);
     return {
       item,
       title,
       seriesLabel,
       description,
-      filterKey: classifySeriesKey(seriesLabel),
+      filterKey,
+      objectPosition: resolvePhotographyFocalPosition(item, filterKey),
     };
   }
 
@@ -49,6 +85,7 @@ export function parsePhotographyProject(item: MediaItem): ParsedPhotographyProje
     seriesLabel: 'Selected Frame',
     description: rawCaption,
     filterKey: 'on-set',
+    objectPosition: resolvePhotographyFocalPosition(item, 'on-set'),
   };
 }
 

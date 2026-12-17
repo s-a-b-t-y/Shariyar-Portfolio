@@ -162,56 +162,64 @@ export function PhotographyGalleryClient({
         </header>
 
         {filteredProjects.length > 0 ? (
-          <div className="columns-1 gap-7 md:columns-2 lg:columns-3">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3 lg:gap-7">
             {filteredProjects.map((entry, index) => {
               const delay = ((index % 3) * 75) as 0 | 75 | 150;
               return (
-                <div key={entry.item.id} className="mb-7 break-inside-avoid">
-                  <CinematicReveal as="article" delayMs={delay} className="w-full">
-                    <button
-                      ref={(el) => {
-                        triggerRefs.current[index] = el;
-                      }}
-                      type="button"
-                      data-no-ripple="true"
-                      onClick={() => openViewer(index)}
-                      aria-label={`Open photography project: ${entry.title}`}
-                      className="btn-clicky-card group flex w-full flex-col border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-left hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] focus-visible:outline-2 focus-visible:outline-[var(--text-primary)]"
-                    >
-                      <span className="relative block w-full overflow-hidden border-b border-[var(--border-hairline)] bg-[#101010]">
+                <CinematicReveal
+                  key={entry.item.id}
+                  as="article"
+                  delayMs={delay}
+                  className="flex h-full"
+                >
+                  <button
+                    ref={(el) => {
+                      triggerRefs.current[index] = el;
+                    }}
+                    type="button"
+                    data-no-ripple="true"
+                    onClick={() => openViewer(index)}
+                    aria-label={`Open photography project: ${entry.title}`}
+                    className="glass-photo-card btn-clicky-card group flex h-full w-full cursor-pointer flex-col text-left"
+                  >
+                    <span className="glass-photo-card-shell flex h-full w-full flex-col">
+                      <span className="relative block aspect-[4/3] w-full shrink-0 overflow-hidden border-b border-[var(--border-hairline)] bg-[#101114]">
                         <img
                           src={entry.item.publicPath}
                           alt={entry.title}
                           loading={index < 3 ? 'eager' : 'lazy'}
                           decoding="async"
                           referrerPolicy="no-referrer"
-                          className="block h-auto w-full transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.015]"
+                          style={{ objectPosition: entry.objectPosition }}
+                          className="block h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
                         />
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute right-3 bottom-3 inline-flex h-9 w-9 items-center justify-center border border-[var(--border-strong)] bg-[var(--bg-canvas)]/88 text-[var(--text-primary)] opacity-0 backdrop-blur-xs transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100"
+                          className="pointer-events-none absolute right-3 bottom-3 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[#16171A]/85 text-[var(--text-primary)] opacity-0 backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100"
                         >
                           <Maximize2 className="h-3.5 w-3.5" />
                         </span>
                       </span>
 
-                      <span className="flex w-full flex-col p-5 sm:p-6">
-                        <span className="flex items-baseline justify-between gap-4 text-[11px] font-medium tracking-[0.18em] text-[var(--text-secondary)] uppercase">
-                          <span>{entry.seriesLabel}</span>
-                          <span className="font-mono text-[var(--text-muted)] tabular-nums">
-                            {String(index + 1).padStart(2, '0')}
+                      <span className="glass-photo-caption flex w-full flex-1 flex-col justify-between p-5 sm:p-6">
+                        <span className="block w-full">
+                          <span className="flex items-baseline justify-between gap-4 text-[11px] font-medium tracking-[0.18em] text-[var(--text-secondary)] uppercase">
+                            <span>{entry.seriesLabel}</span>
+                            <span className="font-mono text-[var(--text-muted)] tabular-nums">
+                              {String(index + 1).padStart(2, '0')}
+                            </span>
                           </span>
-                        </span>
 
-                        <span className="mt-2.5 block font-[family-name:var(--font-display)] text-lg leading-snug font-semibold tracking-tight text-[var(--text-primary)] uppercase sm:text-xl">
-                          {entry.title}
-                        </span>
-
-                        {entry.description ? (
-                          <span className="mt-2 block text-sm leading-relaxed text-[var(--text-secondary)]">
-                            {entry.description}
+                          <span className="mt-2.5 block font-[family-name:var(--font-display)] text-lg leading-snug font-semibold tracking-tight text-[var(--text-primary)] uppercase sm:text-xl">
+                            {entry.title}
                           </span>
-                        ) : null}
+
+                          {entry.description ? (
+                            <span className="mt-2 line-clamp-2 block text-sm leading-relaxed text-[var(--text-secondary)]">
+                              {entry.description}
+                            </span>
+                          ) : null}
+                        </span>
 
                         <span className="mt-5 flex items-center justify-between border-t border-[var(--border-hairline)] pt-4 text-[11px] font-medium tracking-[0.18em] text-[var(--text-muted)] uppercase transition-colors group-hover:text-[var(--text-primary)]">
                           <span>View Full Frame</span>
@@ -221,9 +229,9 @@ export function PhotographyGalleryClient({
                           />
                         </span>
                       </span>
-                    </button>
-                  </CinematicReveal>
-                </div>
+                    </span>
+                  </button>
+                </CinematicReveal>
               );
             })}
           </div>
@@ -241,7 +249,7 @@ export function PhotographyGalleryClient({
           role="dialog"
           aria-modal="true"
           aria-label={activeEntry.title}
-          className="fixed inset-0 z-50 flex flex-col justify-between bg-[#151515]/96 p-4 backdrop-blur-sm md:p-8"
+          className="fixed inset-0 z-50 flex flex-col justify-between bg-[#16171A]/96 p-4 backdrop-blur-sm md:p-8"
         >
           <div className="flex items-center justify-between gap-4 border-b border-[var(--border-hairline)] pb-4">
             <div className="min-w-0">

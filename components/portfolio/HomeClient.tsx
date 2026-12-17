@@ -1,11 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, Mail, Play } from 'lucide-react';
 import type { MediaItem, PortfolioCatalogData, ShootItem } from '@/lib/portfolio-types';
 import { useFirebasePortfolio } from '@/components/firebase/FirebaseProvider';
 import { mergeSiteContact } from '@/lib/contact-channels';
+import {
+  hasSeenHeroRevealSession,
+  hasSeenIntroSession,
+  markHeroRevealSessionSeen,
+  splitHeroDisplayName,
+} from '@/lib/intro-loader';
 import { DirectMailModal } from '@/components/portfolio/DirectMailModal';
 import { CinematicReveal } from '@/components/ui/CinematicReveal';
 import { ParallaxFrame } from '@/components/ui/ParallaxFrame';
@@ -117,6 +123,40 @@ function buildSelectedSpreads(shoots: ShootItem[], photography: MediaItem[]): Sp
 export function HomeClient({ initialCatalog }: HomeClientProps) {
   const { remotePortfolio } = useFirebasePortfolio();
   const [mailModalOpen, setMailModalOpen] = useState(false);
+  const [heroBgFailed, setHeroBgFailed] = useState(false);
+  const [heroRevealClass, setHeroRevealClass] = useState<'none' | 'animate'>('none');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (hasSeenHeroRevealSession(window.sessionStorage)) return;
+
+    const reducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      markHeroRevealSessionSeen(window.sessionStorage);
+      return;
+    }
+
+    let triggered = false;
+    const triggerReveal = () => {
+      if (triggered) return;
+      triggered = true;
+      setHeroRevealClass('animate');
+      markHeroRevealSessionSeen(window.sessionStorage);
+    };
+
+    window.addEventListener('kts:intro-exit', triggerReveal, { once: true });
+    const safetyTimer = window.setTimeout(
+      triggerReveal,
+      hasSeenIntroSession(window.sessionStorage) ? 30 : 720,
+    );
+
+    return () => {
+      window.removeEventListener('kts:intro-exit', triggerReveal);
+      window.clearTimeout(safetyTimer);
+    };
+  }, []);
 
   const site = mergeSiteContact(initialCatalog.site, remotePortfolio?.site);
   const shoots =
@@ -129,6 +169,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
       : initialCatalog.photography;
 
   const brandName = site.siteName || 'Studio Archive';
+  const [heroLine1, heroLine2] = splitHeroDisplayName(brandName);
   const roleLine = site.professionalTitle || 'Cinematographer & Video Editor';
   const spreads = buildSelectedSpreads(shoots, photography);
 
@@ -138,57 +179,84 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
       ? site.skills
       : ['Cinematography', 'Narrative & Commercial Editing', 'Editorial Stills'];
 
+  const hasHeroVideo = site.heroMedia?.mediaKind === 'video';
+  const heroBgSrc =
+    site.heroMedia?.mediaKind === 'image'
+      ? site.heroMedia.publicPath
+      : '/media/hero/KTS_Hero_Background.webp';
+
   return (
     <>
-      {/* 1. COVER — Single Wide Centered Editorial Composition */}
+      {/* 1. COVER — Left-Aligned Editorial Hero Over Central-Right Camera Study */}
       <section
         aria-labelledby="cover-heading"
-        className="border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+        className="relative overflow-hidden bg-[var(--bg-canvas)]"
       >
+        {!hasHeroVideo ? (
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-0 overflow-hidden bg-[var(--bg-canvas)] select-none"
+            >
+              {!heroBgFailed ? (
+                <img
+                  src={heroBgSrc}
+                  alt=""
+                  decoding="async"
+                  fetchPriority="high"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroBgFailed(true)}
+                  className="h-full w-full object-cover object-[56%_78%] sm:object-[54%_75%] md:ml-auto md:w-[88%] md:object-[52%_72%] lg:w-[82%] lg:object-[50%_68%]"
+                />
+              ) : null}
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(ellipse_78%_76%_at_24%_52%,rgba(22,23,26,0.84)_0%,rgba(22,23,26,0.44)_56%,rgba(22,23,26,0.14)_100%)]"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(180deg,rgba(22,23,26,0.74)_0%,rgba(22,23,26,0.34)_46%,rgba(22,23,26,0.68)_82%,#16171A_100%)] md:bg-[linear-gradient(90deg,#16171A_0%,#16171A_16%,rgba(22,23,26,0.88)_34%,rgba(22,23,26,0.46)_56%,rgba(22,23,26,0.16)_84%,rgba(22,23,26,0.32)_100%)]"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute right-0 bottom-0 left-0 z-10 h-28 bg-gradient-to-t from-[#16171A] via-[#16171A]/78 to-transparent sm:h-36"
+            />
+          </>
+        ) : null}
+
         <div
-          className={`mx-auto flex max-w-[1360px] flex-col items-center px-6 text-center md:px-10 ${
-            site.heroMedia
-              ? 'pt-14 pb-16 md:pt-20 md:pb-24'
-              : 'justify-center py-20 md:py-28 lg:py-36'
+          className={`relative z-20 mx-auto flex max-w-[1360px] px-5 sm:px-6 md:px-10 ${
+            hasHeroVideo
+              ? 'flex-col items-center pt-14 pb-16 text-center md:pt-20 md:pb-24'
+              : 'flex-col gap-9 pt-16 pb-20 sm:pt-20 sm:pb-24 md:gap-10 md:pt-24 md:pb-28 lg:flex-row lg:items-end lg:justify-between lg:gap-12 lg:pt-32 lg:pb-32'
           }`}
         >
-          {/* Quiet single-line editorial header descriptor */}
-          <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs font-medium tracking-[0.22em] text-[var(--text-secondary)] uppercase">
-            <span>{roleLine}</span>
-            {site.location ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{site.location}</span>
-              </>
-            ) : null}
-          </p>
+          {hasHeroVideo && site.heroMedia ? (
+            <>
+              <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs font-medium tracking-[0.22em] text-[var(--text-secondary)] uppercase">
+                <span>{roleLine}</span>
+                {site.location ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{site.location}</span>
+                  </>
+                ) : null}
+              </p>
 
-          {/* Emblem + Oversized Sans-Serif Title unified as one cover block */}
-          <div className="mt-8 flex w-full max-w-[1180px] flex-col items-center">
-            {site.logoPath ? (
-              <img
-                src={site.logoPath}
-                alt={site.siteName ? `${site.siteName} emblem` : 'Brand emblem'}
-                referrerPolicy="no-referrer"
-                className="mb-6 h-14 w-auto object-contain sm:h-18"
-              />
-            ) : null}
+              <div className="mt-8 flex w-full max-w-[1180px] flex-col items-center">
+                <h1
+                  id="cover-heading"
+                  className="font-[family-name:var(--font-display)] text-[clamp(2.4rem,6.6vw,6rem)] leading-[0.94] font-bold tracking-[-0.03em] text-balance text-[var(--text-primary)] uppercase"
+                >
+                  {brandName}
+                </h1>
+              </div>
 
-            <h1
-              id="cover-heading"
-              className="font-[family-name:var(--font-display)] text-[clamp(2.4rem,6.6vw,6rem)] leading-[0.94] font-bold tracking-[-0.03em] text-balance text-[var(--text-primary)] uppercase"
-            >
-              {brandName}
-            </h1>
-          </div>
-
-          {/* Integrated client cover visual when supplied; intentionally typographic when not yet supplied */}
-          {site.heroMedia ? (
-            <ParallaxFrame
-              amplitudePx={18}
-              className="mt-10 w-full max-w-[1160px] border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-            >
-              {site.heroMedia.mediaKind === 'video' ? (
+              <ParallaxFrame
+                amplitudePx={18}
+                className="mt-10 w-full max-w-[1160px] border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+              >
                 <video
                   src={site.heroMedia.publicPath}
                   poster={site.heroPosterPath ?? undefined}
@@ -198,52 +266,112 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                   aria-label={site.heroMedia.altText || `${brandName} cover reel`}
                   className="block h-auto max-h-[70vh] w-full bg-black"
                 />
-              ) : (
-                <img
-                  src={site.heroMedia.publicPath}
-                  alt={site.heroMedia.altText || `${brandName} cover frame`}
-                  referrerPolicy="no-referrer"
-                  className="block aspect-[16/9] max-h-[70vh] w-full object-cover"
-                />
-              )}
-            </ParallaxFrame>
-          ) : (
-            <div className="mt-12 w-full max-w-3xl border-t border-[var(--border-hairline)] pt-8">
-              <div className="flex flex-col items-center justify-center gap-2 text-xs font-medium tracking-[0.18em] text-[var(--text-secondary)] uppercase sm:flex-row sm:gap-x-8">
-                <span>Selected Motion</span>
-                <span aria-hidden="true" className="hidden sm:inline">/</span>
-                <span>Still Photography</span>
-                <span aria-hidden="true" className="hidden sm:inline">/</span>
-                <span>Editorial Cuts</span>
-              </div>
-            </div>
-          )}
+              </ParallaxFrame>
 
-          {/* Neutral Off-White / Outline Navigation Actions */}
-          <div className="mt-10 flex w-full flex-col items-center justify-center gap-3.5 sm:w-auto sm:flex-row sm:gap-4">
-            <Link
-              href="/shoot"
-              className="btn-water btn-water--solid inline-flex min-h-[44px] w-full max-w-[260px] items-center justify-center gap-2.5 px-7 py-3 text-xs font-semibold tracking-[0.16em] uppercase sm:w-auto"
-            >
-              <span>View Shoot</span>
-              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            <Link
-              href="/photography"
-              className="btn-water inline-flex min-h-[44px] w-full max-w-[260px] items-center justify-center gap-2.5 border border-[var(--border-strong)] bg-transparent px-7 py-3 text-xs font-medium tracking-[0.16em] uppercase sm:w-auto"
-            >
-              <span>View Photography</span>
-            </Link>
-          </div>
+              <div className="mt-10 flex w-full flex-col items-center justify-center gap-3.5 sm:w-auto sm:flex-row sm:gap-4">
+                <Link
+                  href="/shoot"
+                  className="btn-water btn-water--solid group inline-flex min-h-[48px] w-full max-w-[260px] items-center justify-center gap-2.5 px-8 py-3.5 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap sm:w-auto"
+                >
+                  <span>View Shoot</span>
+                  <ArrowUpRight
+                    className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    aria-hidden="true"
+                  />
+                </Link>
+                <Link
+                  href="/photography"
+                  className="btn-water btn-water--glass inline-flex min-h-[48px] w-full max-w-[260px] items-center justify-center gap-2.5 border px-8 py-3.5 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap sm:w-auto"
+                >
+                  <span>View Photography</span>
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Left Column — Role Line, Two-Line Reveal Name & Practice Divider */}
+              <div className="flex w-full max-w-3xl flex-col items-start text-left">
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium tracking-[0.2em] text-[var(--text-secondary)] uppercase sm:text-xs sm:tracking-[0.22em]">
+                  <span>{roleLine}</span>
+                  {site.location ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{site.location}</span>
+                    </>
+                  ) : null}
+                </p>
+
+                <h1
+                  id="cover-heading"
+                  className="mt-5 font-[family-name:var(--font-display)] text-[clamp(1.66rem,5.5vw,5.15rem)] leading-[0.94] font-bold tracking-[-0.03em] text-[var(--text-primary)] uppercase"
+                >
+                  <span className="hero-line-mask">
+                    <span
+                      className={`block whitespace-nowrap ${
+                        heroRevealClass === 'animate' ? 'hero-line-enter-1' : ''
+                      }`}
+                    >
+                      {heroLine1}
+                    </span>
+                  </span>
+                  {heroLine2 ? (
+                    <span className="hero-line-mask mt-[0.04em]">
+                      <span
+                        className={`block whitespace-nowrap ${
+                          heroRevealClass === 'animate' ? 'hero-line-enter-2' : ''
+                        }`}
+                      >
+                        {heroLine2}
+                      </span>
+                    </span>
+                  ) : null}
+                </h1>
+
+                <div className="mt-8 w-full max-w-xl border-t border-[var(--border-hairline)] pt-5 sm:mt-10 sm:pt-6">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase sm:gap-x-6 sm:text-xs sm:tracking-[0.18em]">
+                    <span>Selected Motion</span>
+                    <span aria-hidden="true" className="text-[var(--text-muted)]">
+                      /
+                    </span>
+                    <span>Still Photography</span>
+                    <span aria-hidden="true" className="text-[var(--text-muted)]">
+                      /
+                    </span>
+                    <span>Editorial Cuts</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column — Action Buttons Aligned with Bottom Category Area */}
+              <div className="flex w-full shrink-0 flex-wrap items-center gap-3 sm:gap-4 lg:w-auto lg:flex-nowrap lg:justify-end">
+                <Link
+                  href="/shoot"
+                  className="btn-water btn-water--solid group inline-flex min-h-[46px] items-center justify-center gap-2.5 px-6 py-3 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap sm:min-h-[48px] sm:px-8 sm:py-3.5"
+                >
+                  <span>View Shoot</span>
+                  <ArrowUpRight
+                    className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    aria-hidden="true"
+                  />
+                </Link>
+                <Link
+                  href="/photography"
+                  className="btn-water btn-water--glass inline-flex min-h-[46px] items-center justify-center gap-2.5 border px-6 py-3 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap sm:min-h-[48px] sm:px-8 sm:py-3.5"
+                >
+                  <span>View Photography</span>
+                </Link>
+              </div>
+            </>
+          )}
         </div>
       </section>
 
-      {/* 2. PROFILE — Three-Part Editorial Rhythm (Portrait · Introduction · Skills & Experience) */}
+      {/* 2. PROFILE — Three-Part Editorial Rhythm on Continuous Base Charcoal Canvas */}
       <section
         aria-labelledby="profile-heading"
-        className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+        className="border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
       >
-        <div className="mx-auto max-w-[1360px] px-6 py-16 md:px-10 lg:py-24">
+        <div className="mx-auto max-w-[1360px] px-5 pt-12 pb-16 sm:px-6 md:px-10 md:pt-14 lg:py-24">
           <CinematicReveal className="mb-10 flex items-baseline justify-between border-b border-[var(--border-hairline)] pb-4">
             <p className="text-xs font-medium tracking-[0.2em] text-[var(--text-secondary)] uppercase">
               01. Profile
@@ -257,8 +385,8 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
             {/* Part 1: Portrait */}
             <CinematicReveal className="lg:col-span-4">
               {site.portraitMedia ? (
-                <figure className="border border-[var(--border-hairline)] bg-[var(--bg-canvas)]">
-                  <ParallaxFrame amplitudePx={20}>
+                <figure className="surface-panel-matte overflow-hidden p-1.5">
+                  <ParallaxFrame amplitudePx={20} className="rounded-[11px] md:rounded-[13px]">
                     <img
                       src={site.portraitMedia.publicPath}
                       alt={site.portraitMedia.altText || `${brandName} portrait`}
@@ -268,7 +396,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                   </ParallaxFrame>
                 </figure>
               ) : (
-                <div className="flex aspect-[4/5] w-full flex-col justify-between border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-8">
+                <div className="surface-panel-matte flex aspect-[4/5] w-full flex-col justify-between p-8">
                   <p className="font-mono text-xs tracking-[0.18em] text-[var(--text-muted)] uppercase">
                     Portrait
                   </p>
@@ -742,7 +870,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
             <CinematicReveal className="grid grid-cols-1 gap-8 md:grid-cols-12">
               <Link
                 href="/shoot"
-                className="group flex flex-col justify-between border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 transition-colors hover:border-[var(--border-strong)] md:col-span-7 md:min-h-[340px] md:p-10"
+                className="surface-panel-matte btn-clicky-card group flex flex-col justify-between p-8 transition-colors hover:border-[var(--border-strong)] md:col-span-7 md:min-h-[340px] md:p-10"
               >
                 <div className="flex items-center justify-between text-xs tracking-[0.18em] text-[var(--text-muted)] uppercase">
                   <span>Showreel &amp; Motion</span>
@@ -763,7 +891,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
 
               <Link
                 href="/photography"
-                className="group flex flex-col justify-between border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 transition-colors hover:border-[var(--border-strong)] md:col-span-5 md:min-h-[340px] md:p-10"
+                className="surface-panel-matte btn-clicky-card group flex flex-col justify-between p-8 transition-colors hover:border-[var(--border-strong)] md:col-span-5 md:min-h-[340px] md:p-10"
               >
                 <div className="flex items-center justify-between text-xs tracking-[0.18em] text-[var(--text-muted)] uppercase">
                   <span>Stills Spreads</span>
@@ -786,13 +914,13 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
         </div>
       </section>
 
-      {/* 5. CLOSING CONTACT PANEL — Dark Visual Panel with Client Contact Link */}
+      {/* 5. CLOSING CONTACT PANEL — Raised Matte Panel on Continuous Charcoal Canvas */}
       <section
         aria-labelledby="home-contact-cta"
-        className="bg-[var(--bg-surface)]"
+        className="bg-[var(--bg-canvas)]"
       >
-        <div className="mx-auto max-w-[1360px] px-6 py-16 md:px-10 lg:py-24">
-          <CinematicReveal className="relative overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-6 py-14 text-center sm:px-12 md:py-20">
+        <div className="mx-auto max-w-[1360px] px-5 py-16 sm:px-6 md:px-10 lg:py-24">
+          <CinematicReveal className="surface-panel-matte relative overflow-hidden px-6 py-14 text-center sm:px-12 md:py-20">
             {site.logoPath ? (
               <img
                 src={site.logoPath}

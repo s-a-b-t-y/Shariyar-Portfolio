@@ -7,7 +7,9 @@ import {
   buildTelHref,
   buildWhatsappUrl,
   escapeHtmlText,
+  isValidSenderAddress,
   mergeSiteContact,
+  validateContactFormPayload,
   validateDirectMailPayload,
 } from './contact-channels';
 
@@ -33,6 +35,38 @@ const baseSite: SiteSettingsView = {
   showreelMedia: null,
   showreelPosterPath: null,
 };
+
+test('validateContactFormPayload validates required Your Email, Subject, and Message cleanly', () => {
+  const valid = validateContactFormPayload({
+    email: 'visitor@example.com\r\n',
+    subject: 'Shoot Inquiry\nQ4',
+    message: 'Interested in booking commercial cinematography next month.',
+  });
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.data.email, 'visitor@example.com');
+    assert.equal(valid.data.subject, 'Shoot Inquiry Q4');
+  }
+
+  const invalid = validateContactFormPayload({
+    email: 'not-valid',
+    subject: '',
+    message: ' ',
+  });
+  assert.equal(invalid.ok, false);
+  if (!invalid.ok) {
+    assert.ok(invalid.fieldErrors.email);
+    assert.ok(invalid.fieldErrors.subject);
+    assert.ok(invalid.fieldErrors.message);
+  }
+});
+
+test('isValidSenderAddress supports plain emails and Display Name <email> headers', () => {
+  assert.equal(isValidSenderAddress('onboarding@resend.dev'), true);
+  assert.equal(isValidSenderAddress('Portfolio <hello@example.com>'), true);
+  assert.equal(isValidSenderAddress('not-an-email'), false);
+  assert.equal(isValidSenderAddress('Bad <invalid>'), false);
+});
 
 test('buildMailtoHref trims whitespace, rejects invalid email, and encodes optional subject/body', () => {
   assert.equal(
@@ -84,7 +118,7 @@ test('validateDirectMailPayload returns clear field errors on invalid or empty i
     senderName: 'A',
     senderEmail: 'bad-email',
     subject: '',
-    message: 'short',
+    message: 'x',
   });
   assert.equal(result.ok, false);
   if (!result.ok) {
@@ -96,7 +130,10 @@ test('validateDirectMailPayload returns clear field errors on invalid or empty i
 });
 
 test('escapeHtmlText neutralizes HTML metacharacters cleanly', () => {
-  assert.equal(escapeHtmlText('<script>alert("x")</script>'), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
+  assert.equal(
+    escapeHtmlText('<script>alert("x")</script>'),
+    '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;',
+  );
 });
 
 test('buildTelHref preserves international prefix and strips spaces and hyphens', () => {
