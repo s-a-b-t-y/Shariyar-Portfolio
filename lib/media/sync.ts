@@ -329,6 +329,11 @@ export function scanPortfolioCatalog(options: SyncOptions = {}): PortfolioScanRe
       )
     : null;
 
+  const fallbackTrackedHero =
+    !selectedHero && siteConfig.media.hero.file
+      ? resolveTrackedBrandFallback(path.basename(siteConfig.media.hero.file))
+      : null;
+
   const heroMedia: MediaItem | null = selectedHero
     ? {
         id: 2,
@@ -342,7 +347,19 @@ export function scanPortfolioCatalog(options: SyncOptions = {}): PortfolioScanRe
           selectedHero.mediaKind === 'video' ? (selectedHeroPoster?.publicPath ?? null) : null,
         sortOrder: 0,
       }
-    : null;
+    : fallbackTrackedHero
+      ? {
+          id: 2,
+          publicPath: fallbackTrackedHero,
+          filename: path.basename(fallbackTrackedHero),
+          mediaKind: 'image',
+          section: 'hero',
+          altText: siteConfig.media.hero.alt || siteConfig.siteName,
+          caption: '',
+          posterPath: null,
+          sortOrder: 0,
+        }
+      : null;
 
   const showreelVideos = showreelFiles.filter((f) => f.mediaKind === 'video');
   const showreelPosters = showreelFiles.filter((f) => f.mediaKind === 'image');

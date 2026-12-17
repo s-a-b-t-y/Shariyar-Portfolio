@@ -14,6 +14,7 @@ public/media/**/*
 !public/media/**/
 !public/media/**/.gitkeep
 !public/media/brand/*
+!public/media/hero/*
 !public/media/profile/*
 !public/media/photography/*
 

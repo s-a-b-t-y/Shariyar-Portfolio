@@ -124,7 +124,7 @@ function buildSelectedSpreads(shoots: ShootItem[], photography: MediaItem[]): Sp
 export function HomeClient({ initialCatalog }: HomeClientProps) {
   const { remotePortfolio } = useFirebasePortfolio();
   const [mailModalOpen, setMailModalOpen] = useState(false);
-  const [heroBgFailed, setHeroBgFailed] = useState(false);
+  const [heroBgFallbackIndex, setHeroBgFallbackIndex] = useState(0);
   const [heroRevealClass, setHeroRevealClass] = useState<'none' | 'animate'>('none');
 
   useEffect(() => {
@@ -178,10 +178,19 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
       : ['Cinematography', 'Narrative & Commercial Editing', 'Editorial Stills'];
 
   const hasHeroVideo = site.heroMedia?.mediaKind === 'video';
+  const heroBgCandidates = Array.from(
+    new Set(
+      [
+        site.heroMedia?.mediaKind === 'image' ? site.heroMedia.publicPath : null,
+        '/media/hero/KTS_Hero_Background.webp',
+        '/brand/KTS_Hero_Background.webp',
+      ].filter((value): value is string => Boolean(value)),
+    ),
+  );
   const heroBgSrc =
-    site.heroMedia?.mediaKind === 'image'
-      ? site.heroMedia.publicPath
-      : '/media/hero/KTS_Hero_Background.webp';
+    heroBgFallbackIndex < heroBgCandidates.length
+      ? heroBgCandidates[heroBgFallbackIndex]
+      : null;
 
   return (
     <>
@@ -196,29 +205,29 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 z-0 overflow-hidden bg-[var(--bg-canvas)] select-none"
             >
-              {!heroBgFailed ? (
+              {heroBgSrc ? (
                 <img
                   src={heroBgSrc}
                   alt=""
                   decoding="async"
                   fetchPriority="high"
                   referrerPolicy="no-referrer"
-                  onError={() => setHeroBgFailed(true)}
+                  onError={() => setHeroBgFallbackIndex((prev) => prev + 1)}
                   className="h-full w-full object-cover object-[64%_84%] sm:object-[60%_80%] md:ml-auto md:w-[82%] md:object-[48%_74%] lg:w-[76%] lg:object-[46%_72%]"
                 />
               ) : null}
             </div>
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(ellipse_78%_76%_at_24%_52%,rgba(22,23,26,0.86)_0%,rgba(22,23,26,0.46)_56%,rgba(22,23,26,0.14)_100%)]"
+              className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(ellipse_78%_76%_at_24%_52%,rgba(22,23,26,0.86)_0%,rgba(22,23,26,0.40)_54%,rgba(22,23,26,0.08)_100%)]"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(180deg,rgba(22,23,26,0.76)_0%,rgba(22,23,26,0.38)_46%,rgba(22,23,26,0.68)_82%,#16171A_100%)] md:bg-[linear-gradient(90deg,#16171A_0%,#16171A_20%,rgba(22,23,26,0.88)_38%,rgba(22,23,26,0.44)_58%,rgba(22,23,26,0.16)_84%,rgba(22,23,26,0.32)_100%)]"
+              className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(180deg,rgba(22,23,26,0.72)_0%,rgba(22,23,26,0.30)_46%,rgba(22,23,26,0.60)_84%,#16171A_100%)] md:bg-[linear-gradient(90deg,#16171A_0%,#16171A_18%,rgba(22,23,26,0.84)_36%,rgba(22,23,26,0.36)_56%,rgba(22,23,26,0.08)_84%,rgba(22,23,26,0.22)_100%)]"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute right-0 bottom-0 left-0 z-10 h-28 bg-gradient-to-t from-[#16171A] via-[#16171A]/78 to-transparent sm:h-36"
+              className="pointer-events-none absolute right-0 bottom-0 left-0 z-10 h-28 bg-gradient-to-t from-[#16171A] via-[#16171A]/75 to-transparent sm:h-36"
             />
           </>
         ) : null}
