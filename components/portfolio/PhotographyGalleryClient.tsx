@@ -162,7 +162,7 @@ export function PhotographyGalleryClient({
         </header>
 
         {filteredProjects.length > 0 ? (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3 lg:gap-7">
+          <div className="grid grid-cols-1 auto-rows-fr gap-6 md:grid-cols-2 lg:grid-cols-3 lg:gap-7">
             {filteredProjects.map((entry, index) => {
               const delay = ((index % 3) * 75) as 0 | 75 | 150;
               return (

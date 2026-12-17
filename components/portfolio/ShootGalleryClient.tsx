@@ -7,6 +7,7 @@ import { useFirebasePortfolio } from '@/components/firebase/FirebaseProvider';
 import { PlaceholderFrame } from '@/components/ui/PlaceholderFrame';
 import { CinematicReveal } from '@/components/ui/CinematicReveal';
 import { ParallaxFrame } from '@/components/ui/ParallaxFrame';
+import { mergeShootLists, toStreamableMediaSrc } from '@/lib/media/media-url';
 
 interface ShootGalleryClientProps {
   initialCatalog: PortfolioCatalogData;
@@ -15,11 +16,11 @@ interface ShootGalleryClientProps {
 export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) {
   const { remotePortfolio } = useFirebasePortfolio();
 
-  const site = remotePortfolio?.site ?? initialCatalog.site;
-  const shoots =
-    remotePortfolio && remotePortfolio.shoots.length > 0
-      ? remotePortfolio.shoots
-      : initialCatalog.shoots;
+  const showreelMedia =
+    initialCatalog.site.showreelMedia ?? remotePortfolio?.site?.showreelMedia ?? null;
+  const showreelPosterPath =
+    initialCatalog.site.showreelPosterPath ?? remotePortfolio?.site?.showreelPosterPath ?? null;
+  const shoots = mergeShootLists(initialCatalog.shoots, remotePortfolio?.shoots);
 
   const [activeShoot, setActiveShoot] = useState<ShootItem | null>(null);
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -120,22 +121,22 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
                 Showreel
               </h2>
             </div>
-            {site.showreelMedia?.caption ? (
+            {showreelMedia?.caption ? (
               <p className="max-w-md text-sm text-[var(--text-secondary)] md:text-right">
-                {site.showreelMedia.caption}
+                {showreelMedia.caption}
               </p>
             ) : null}
           </div>
 
-          {site.showreelMedia && site.showreelMedia.mediaKind === 'video' ? (
+          {showreelMedia && showreelMedia.mediaKind === 'video' ? (
             <div className="surface-panel-matte overflow-hidden bg-black">
               <video
-                src={site.showreelMedia.publicPath}
-                poster={site.showreelPosterPath ?? undefined}
+                src={toStreamableMediaSrc(showreelMedia.publicPath)}
+                poster={showreelPosterPath ? toStreamableMediaSrc(showreelPosterPath) : undefined}
                 controls
                 playsInline
                 preload="metadata"
-                aria-label={site.showreelMedia.altText || 'Main showreel'}
+                aria-label={showreelMedia.altText || 'Main showreel'}
                 className="block h-auto max-h-[82vh] w-full bg-black"
               />
             </div>
@@ -234,13 +235,22 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
                             {leadCover ? (
                               <ParallaxFrame amplitudePx={14} className="h-full w-full">
                                 <img
-                                  src={leadCover}
+                                  src={toStreamableMediaSrc(leadCover)}
                                   alt={`${shoot.title} poster`}
                                   loading={index < 2 ? 'eager' : 'lazy'}
                                   referrerPolicy="no-referrer"
                                   className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.015]"
                                 />
                               </ParallaxFrame>
+                            ) : shoot.videos[0] ? (
+                              <video
+                                src={toStreamableMediaSrc(shoot.videos[0].publicPath)}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                aria-label={shoot.videos[0].altText || `${shoot.title} preview frame`}
+                                className="h-full w-full bg-black object-cover transition-transform duration-500 group-hover:scale-[1.015]"
+                              />
                             ) : (
                               <PlaceholderFrame
                                 label={shoot.title}
@@ -360,11 +370,15 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
                         ref={(el) => {
                           videoRefs.current[idx] = el;
                         }}
-                        src={video.publicPath}
-                        poster={video.posterPath ?? activeShoot.coverPath ?? undefined}
+                        src={toStreamableMediaSrc(video.publicPath)}
+                        poster={
+                          video.posterPath ?? activeShoot.coverPath
+                            ? toStreamableMediaSrc(video.posterPath ?? activeShoot.coverPath ?? '')
+                            : undefined
+                        }
                         controls
                         playsInline
-                        preload="none"
+                        preload="metadata"
                         aria-label={video.altText || `${activeShoot.title} video`}
                         className="mx-auto block h-auto max-h-[72vh] w-auto max-w-full bg-black"
                       />

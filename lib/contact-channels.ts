@@ -243,11 +243,29 @@ export function buildWhatsappUrl(raw: string): string | null {
   return digits ? `https://wa.me/${digits}` : null;
 }
 
+export function formatSocialChannelDisplay(
+  social: { label: string; url: string },
+  ownerName = 'Khondokar Thanvir Sharia',
+): string {
+  const normalizedLabel = social.label.trim().toLowerCase();
+  if (normalizedLabel === 'facebook') {
+    return ownerName.trim() || 'Khondokar Thanvir Sharia';
+  }
+  try {
+    const parsed = new URL(social.url);
+    return parsed.hostname.replace(/^www\./, '');
+  } catch {
+    return social.label.trim() || social.url.trim();
+  }
+}
+
 export function mergeSiteContact(
   initialSite: SiteSettingsView,
   remoteSite?: SiteSettingsView | null,
 ): SiteSettingsView {
   if (!remoteSite) return initialSite;
+
+  const activeRemoteSocials = remoteSite.socialLinks.filter((s) => s.url.trim().length > 0);
 
   return {
     ...initialSite,
@@ -267,7 +285,7 @@ export function mergeSiteContact(
     whatsapp: remoteSite.whatsapp || initialSite.whatsapp,
     representation: remoteSite.representation || initialSite.representation,
     socialLinks:
-      remoteSite.socialLinks.length > 0 ? remoteSite.socialLinks : initialSite.socialLinks,
+      activeRemoteSocials.length > 0 ? activeRemoteSocials : initialSite.socialLinks,
     logoPath: remoteSite.logoPath ?? initialSite.logoPath,
     faviconPath: remoteSite.faviconPath ?? initialSite.faviconPath,
     portraitMedia: remoteSite.portraitMedia ?? initialSite.portraitMedia,

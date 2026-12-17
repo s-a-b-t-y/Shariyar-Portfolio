@@ -1,0 +1,681 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import {
+  EXAMPLE_SHOOT_SLUG,
+  IMAGE_EXTENSIONS,
+  VIDEO_EXTENSIONS,
+} from './media/constants';
+import { isValidSlug, resolveInsideRoot } from './media/paths';
+import { loadShootConfigs, loadSiteConfig } from './media/config';
+
+export const DEFAULT_UPLOAD_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MiB per HTTP request
+export const MAX_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MiB max per chunk
+
+const UUID_V4_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export type UploadTargetType = 'shoot' | 'showreel';
+
+export interface ShootMetadataPayload {
+  mode: 'create' | 'append';
+  title: string;
+  category: string;
+  year: string;
+  role: string;
+  description: string;
+  published: boolean;
+}
+
+export interface VideoUploadMeta {
+  uploadId: string;
+  targetType: UploadTargetType;
+  slug: string;
+  originalFilename: string;
+  safeFilename: string;
+  ext: string;
+  totalBytes: number;
+  chunkSize: number;
+  totalChunks: number;
+  nextChunkIndex: number;
+  bytesWritten: number;
+  caption: string;
+  altText: string;
+  shootMetadata: ShootMetadataPayload | null;
+  createdAt: string;
+}
+
+export interface UploadRootsOptions {
+  dataDir?: string;
+  mediaRoot?: string;
+  contentRoot?: string;
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+};
+
+export function getMimeTypeForExt(ext: string): string {
+  return MIME_BY_EXT[ext.toLowerCase()] ?? 'application/octet-stream';
+}
+
+function getRoots(options?: UploadRootsOptions) {
+  const dataDir = path.resolve(options?.dataDir ?? path.join(process.cwd(), '.data'));
+  const uploadsDir = path.resolve(dataDir, 'uploads');
+  if (!uploadsDir.startsWith(dataDir + path.sep)) {
+    throw new Error('Unsafe uploads root.');
+  }
+  const mediaRoot = path.resolve(options?.mediaRoot ?? path.join(process.cwd(), 'public', 'media'));
+  const contentRoot = path.resolve(options?.contentRoot ?? path.join(process.cwd(), 'content'));
+  return { dataDir, uploadsDir, mediaRoot, contentRoot };
+}
+
+export function isValidUploadId(uploadId: string): boolean {
+  return UUID_V4_PATTERN.test(uploadId);
+}
+
+export function slugifyShootTitle(input: string): string {
+  const normalized = input
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+    .replace(/-+$/g, '');
+  return normalized || 'shoot-video';
+}
+
+export function sanitizeMediaFilename(rawFilename: string, fallbackExt = '.mp4'): {
+  filename: string;
+  ext: string;
+} {
+  const baseName = path.basename(rawFilename.replace(/\\/g, '/'));
+  const rawExt = path.extname(baseName).toLowerCase();
+  const ext = VIDEO_EXTENSIONS.has(rawExt) || IMAGE_EXTENSIONS.has(rawExt) ? rawExt : fallbackExt;
+  const stem = path
+    .basename(baseName, path.extname(baseName))
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 100);
+  const safeStem = stem || `video-${Date.now()}`;
+  return { filename: `${safeStem}${ext}`, ext };
+}
+
+export function hasValidVideoSignature(ext: string, head: Buffer): boolean {
+  if (head.length < 8) return false;
+  const lower = ext.toLowerCase();
+
+  if (lower === '.mp4' || lower === '.mov' || lower === '.m4v') {
+    const atom = head.subarray(4, 8).toString('ascii');
+    return (
+      atom === 'ftyp' ||
+      atom === 'moov' ||
+      atom === 'mdat' ||
+      atom === 'wide' ||
+      atom === 'free' ||
+      atom === 'pnot'
+    );
+  }
+
+  if (lower === '.webm' || lower === '.mkv') {
+    return (
+      head[0] === 0x1a &&
+      head[1] === 0x45 &&
+      head[2] === 0xdf &&
+      head[3] === 0xa3
+    );
+  }
+
+  return false;
+}
+
+export function hasValidImageSignature(ext: string, head: Buffer): boolean {
+  if (head.length < 12) return false;
+  const lower = ext.toLowerCase();
+  if (lower === '.jpg' || lower === '.jpeg') {
+    return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  }
+  if (lower === '.png') {
+    return (
+      head[0] === 0x89 &&
+      head[1] === 0x50 &&
+      head[2] === 0x4e &&
+      head[3] === 0x47
+    );
+  }
+  if (lower === '.webp') {
+    return (
+      head.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      head.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (lower === '.avif') {
+    return head.subarray(4, 8).toString('ascii') === 'ftyp';
+  }
+  return false;
+}
+
+function getUploadSessionDir(uploadsDir: string, uploadId: string): string {
+  if (!isValidUploadId(uploadId)) {
+    throw new Error('Invalid upload session ID.');
+  }
+  return resolveInsideRoot(uploadsDir, uploadId);
+}
+
+function writeJsonAtomic(filePath: string, data: unknown): void {
+  const dir = path.dirname(filePath);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmpPath = `${filePath}.${crypto.randomUUID()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  fs.renameSync(tmpPath, filePath);
+}
+
+function makeUniqueDestinationFilename(targetDir: string, preferredFilename: string): string {
+  const ext = path.extname(preferredFilename);
+  const stem = path.basename(preferredFilename, ext);
+  let candidate = preferredFilename;
+  let counter = 1;
+  while (fs.existsSync(path.join(targetDir, candidate))) {
+    candidate = `${stem}-${counter}${ext}`;
+    counter++;
+  }
+  return candidate;
+}
+
+function cleanText(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/\0/g, '').trim().slice(0, maxLen);
+}
+
+export interface InitUploadRequestPayload {
+  targetType?: unknown;
+  shootMode?: unknown;
+  shootSlug?: unknown;
+  title?: unknown;
+  category?: unknown;
+  year?: unknown;
+  role?: unknown;
+  description?: unknown;
+  published?: unknown;
+  caption?: unknown;
+  altText?: unknown;
+  filename?: unknown;
+  totalBytes?: unknown;
+  chunkSize?: unknown;
+}
+
+export function initVideoUploadSession(
+  input: InitUploadRequestPayload,
+  options?: UploadRootsOptions,
+): { ok: true; meta: VideoUploadMeta } | { ok: false; status: 400 | 409; error: string } {
+  const { uploadsDir, contentRoot } = getRoots(options);
+
+  const targetType: UploadTargetType | null =
+    input.targetType === 'shoot'
+      ? 'shoot'
+      : input.targetType === 'showreel'
+        ? 'showreel'
+        : null;
+
+  if (!targetType) {
+    return { ok: false, status: 400, error: 'Upload target must be "shoot" or "showreel".' };
+  }
+
+  const rawFilename = cleanText(input.filename, 240);
+  if (!rawFilename) {
+    return { ok: false, status: 400, error: 'Video filename is required.' };
+  }
+
+  const rawExt = path.extname(rawFilename).toLowerCase();
+  if (!VIDEO_EXTENSIONS.has(rawExt)) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Unsupported video format "${rawExt || '(none)'}". Allowed: .mp4, .mov, .m4v, .webm, .mkv.`,
+    };
+  }
+
+  const totalBytes = Number(input.totalBytes);
+  if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0) {
+    return { ok: false, status: 400, error: 'Video file cannot be empty.' };
+  }
+
+  const requestedChunkSize =
+    input.chunkSize !== undefined ? Number(input.chunkSize) : DEFAULT_UPLOAD_CHUNK_BYTES;
+  if (
+    !Number.isSafeInteger(requestedChunkSize) ||
+    requestedChunkSize < 64 * 1024 ||
+    requestedChunkSize > MAX_UPLOAD_CHUNK_BYTES
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Invalid chunk size. Must be between 64 KB and ${MAX_UPLOAD_CHUNK_BYTES / (1024 * 1024)} MB.`,
+    };
+  }
+
+  const { filename: safeFilename, ext } = sanitizeMediaFilename(rawFilename, rawExt);
+  const caption = cleanText(input.caption, 400);
+  const altText = cleanText(input.altText, 240);
+
+  let resolvedSlug = '';
+  let shootMetadata: ShootMetadataPayload | null = null;
+
+  if (targetType === 'shoot') {
+    const shootMode = input.shootMode === 'append' ? 'append' : 'create';
+    const existingShoots = loadShootConfigs(path.join(contentRoot, 'shoots'));
+
+    if (shootMode === 'append') {
+      const requestedSlug = cleanText(input.shootSlug, 100);
+      if (
+        !isValidSlug(requestedSlug) ||
+        requestedSlug === EXAMPLE_SHOOT_SLUG ||
+        requestedSlug === 'example'
+      ) {
+        return { ok: false, status: 400, error: 'Valid shoot project slug is required.' };
+      }
+      const existing = existingShoots.find((s) => s.slug === requestedSlug);
+      if (!existing) {
+        return { ok: false, status: 400, error: 'Selected shoot project was not found.' };
+      }
+      resolvedSlug = existing.slug;
+      shootMetadata = {
+        mode: 'append',
+        title: existing.title,
+        category: existing.category,
+        year: existing.year,
+        role: existing.role,
+        description: existing.description,
+        published: existing.published,
+      };
+    } else {
+      const title = cleanText(input.title, 140);
+      if (!title) {
+        return { ok: false, status: 400, error: 'Shoot title is required.' };
+      }
+      const requestedSlug = cleanText(input.shootSlug, 100);
+      let baseSlug = requestedSlug ? slugifyShootTitle(requestedSlug) : slugifyShootTitle(title);
+      if (baseSlug === EXAMPLE_SHOOT_SLUG || baseSlug === 'example') {
+        baseSlug = `${baseSlug}-project`;
+      }
+      let uniqueSlug = baseSlug;
+      let suffix = 2;
+      const usedSlugs = new Set(existingShoots.map((s) => s.slug));
+      while (usedSlugs.has(uniqueSlug)) {
+        uniqueSlug = `${baseSlug.slice(0, 88)}-${suffix}`;
+        suffix++;
+      }
+      if (!isValidSlug(uniqueSlug)) {
+        return { ok: false, status: 400, error: 'Unable to derive a valid project slug.' };
+      }
+
+      resolvedSlug = uniqueSlug;
+      shootMetadata = {
+        mode: 'create',
+        title,
+        category: cleanText(input.category, 80) || 'Cinematography',
+        year: cleanText(input.year, 16) || String(new Date().getFullYear()),
+        role: cleanText(input.role, 120) || 'Cinematographer & Editor',
+        description: cleanText(input.description, 2500),
+        published: input.published !== false,
+      };
+    }
+  }
+
+  const totalChunks = Math.ceil(totalBytes / requestedChunkSize);
+  const uploadId = crypto.randomUUID();
+  const sessionDir = getUploadSessionDir(uploadsDir, uploadId);
+  fs.mkdirSync(sessionDir, { recursive: true });
+
+  const meta: VideoUploadMeta = {
+    uploadId,
+    targetType,
+    slug: resolvedSlug,
+    originalFilename: rawFilename,
+    safeFilename,
+    ext,
+    totalBytes,
+    chunkSize: requestedChunkSize,
+    totalChunks,
+    nextChunkIndex: 0,
+    bytesWritten: 0,
+    caption,
+    altText,
+    shootMetadata,
+    createdAt: new Date().toISOString(),
+  };
+
+  fs.writeFileSync(path.join(sessionDir, 'payload.part'), Buffer.alloc(0));
+  writeJsonAtomic(path.join(sessionDir, 'meta.json'), meta);
+
+  return { ok: true, meta };
+}
+
+export async function appendVideoUploadChunk(
+  uploadId: string,
+  chunkIndex: number,
+  chunkBytes: Buffer,
+  options?: UploadRootsOptions,
+): Promise<
+  | { ok: true; meta: VideoUploadMeta }
+  | { ok: false; status: 400 | 404 | 409 | 413; error: string }
+> {
+  if (!isValidUploadId(uploadId)) {
+    return { ok: false, status: 400, error: 'Invalid upload session ID.' };
+  }
+  const { uploadsDir } = getRoots(options);
+  const sessionDir = getUploadSessionDir(uploadsDir, uploadId);
+  const metaPath = path.join(sessionDir, 'meta.json');
+  const partPath = path.join(sessionDir, 'payload.part');
+
+  if (!fs.existsSync(metaPath) || !fs.existsSync(partPath)) {
+    return { ok: false, status: 404, error: 'Upload session not found or expired.' };
+  }
+
+  if (chunkBytes.length === 0) {
+    return { ok: false, status: 400, error: 'Upload chunk cannot be empty.' };
+  }
+  if (chunkBytes.length > MAX_UPLOAD_CHUNK_BYTES) {
+    return { ok: false, status: 413, error: 'Upload chunk exceeds maximum chunk size.' };
+  }
+
+  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as VideoUploadMeta;
+  if (!Number.isSafeInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= meta.totalChunks) {
+    return { ok: false, status: 400, error: 'Invalid chunk index.' };
+  }
+
+  if (chunkIndex !== meta.nextChunkIndex) {
+    return {
+      ok: false,
+      status: 409,
+      error: `Expected chunk ${meta.nextChunkIndex} but received ${chunkIndex}.`,
+    };
+  }
+
+  const expectedRemaining = meta.totalBytes - meta.bytesWritten;
+  const expectedChunkBytes = Math.min(meta.chunkSize, expectedRemaining);
+  if (chunkBytes.length !== expectedChunkBytes) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Unexpected chunk byte length (${chunkBytes.length}, expected ${expectedChunkBytes}).`,
+    };
+  }
+
+  const offset = chunkIndex * meta.chunkSize;
+  const handle = await fsp.open(partPath, 'r+');
+  try {
+    await handle.write(chunkBytes, 0, chunkBytes.length, offset);
+  } finally {
+    await handle.close();
+  }
+
+  const updatedMeta: VideoUploadMeta = {
+    ...meta,
+    nextChunkIndex: meta.nextChunkIndex + 1,
+    bytesWritten: meta.bytesWritten + chunkBytes.length,
+  };
+  writeJsonAtomic(metaPath, updatedMeta);
+
+  return { ok: true, meta: updatedMeta };
+}
+
+async function moveFileAcrossDevices(srcPath: string, destPath: string): Promise<void> {
+  try {
+    await fsp.rename(srcPath, destPath);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code !== 'EXDEV') throw error;
+    await fsp.copyFile(srcPath, destPath);
+    await fsp.unlink(srcPath);
+  }
+}
+
+export async function finalizeVideoUpload(
+  uploadId: string,
+  options?: UploadRootsOptions,
+): Promise<
+  | {
+      ok: true;
+      targetType: UploadTargetType;
+      slug: string | null;
+      filename: string;
+      publicPath: string;
+      sizeBytes: number;
+    }
+  | { ok: false; status: 400 | 404 | 409; error: string }
+> {
+  if (!isValidUploadId(uploadId)) {
+    return { ok: false, status: 400, error: 'Invalid upload session ID.' };
+  }
+
+  const { uploadsDir, mediaRoot, contentRoot } = getRoots(options);
+  const sessionDir = getUploadSessionDir(uploadsDir, uploadId);
+  const metaPath = path.join(sessionDir, 'meta.json');
+  const partPath = path.join(sessionDir, 'payload.part');
+
+  if (!fs.existsSync(metaPath) || !fs.existsSync(partPath)) {
+    return { ok: false, status: 404, error: 'Upload session not found.' };
+  }
+
+  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as VideoUploadMeta;
+
+  if (meta.nextChunkIndex !== meta.totalChunks || meta.bytesWritten !== meta.totalBytes) {
+    return {
+      ok: false,
+      status: 409,
+      error: `Upload is incomplete (${meta.bytesWritten}/${meta.totalBytes} bytes received).`,
+    };
+  }
+
+  const stat = await fsp.stat(partPath);
+  if (stat.size !== meta.totalBytes) {
+    return {
+      ok: false,
+      status: 409,
+      error: `Staged file size mismatch (${stat.size} vs ${meta.totalBytes}).`,
+    };
+  }
+
+  // Validate container header bytes
+  const headerBuf = Buffer.alloc(Math.min(32, stat.size));
+  const fh = await fsp.open(partPath, 'r');
+  try {
+    await fh.read(headerBuf, 0, headerBuf.length, 0);
+  } finally {
+    await fh.close();
+  }
+
+  if (!hasValidVideoSignature(meta.ext, headerBuf)) {
+    await fsp.rm(sessionDir, { recursive: true, force: true });
+    return {
+      ok: false,
+      status: 400,
+      error: 'Uploaded file does not match a valid video container signature (.mp4, .mov, .m4v, .webm, .mkv).',
+    };
+  }
+
+  if (meta.targetType === 'showreel') {
+    const showreelDir = resolveInsideRoot(mediaRoot, 'showreel');
+    fs.mkdirSync(showreelDir, { recursive: true });
+    const finalFilename = makeUniqueDestinationFilename(showreelDir, meta.safeFilename);
+    const destPath = resolveInsideRoot(mediaRoot, 'showreel', finalFilename);
+    await moveFileAcrossDevices(partPath, destPath);
+
+    const siteJsonPath = path.join(contentRoot, 'site.json');
+    const existingSite = loadSiteConfig(siteJsonPath);
+    const rawSite = fs.existsSync(siteJsonPath)
+      ? (JSON.parse(fs.readFileSync(siteJsonPath, 'utf8')) as Record<string, unknown>)
+      : ({} as Record<string, unknown>);
+    const mediaSection =
+      typeof rawSite.media === 'object' && rawSite.media !== null
+        ? { ...(rawSite.media as Record<string, unknown>) }
+        : {};
+    mediaSection.showreel = {
+      ...existingSite.media.showreel,
+      file: finalFilename,
+      caption: meta.caption || existingSite.media.showreel.caption,
+      alt: meta.altText || existingSite.media.showreel.alt || 'Showreel',
+    };
+    rawSite.media = mediaSection;
+    writeJsonAtomic(siteJsonPath, rawSite);
+
+    await fsp.rm(sessionDir, { recursive: true, force: true });
+
+    return {
+      ok: true,
+      targetType: 'showreel',
+      slug: null,
+      filename: finalFilename,
+      publicPath: `/media/showreel/${encodeURIComponent(finalFilename)}`,
+      sizeBytes: stat.size,
+    };
+  }
+
+  // Target: Shoot video
+  const slug = meta.slug;
+  if (!isValidSlug(slug)) {
+    return { ok: false, status: 400, error: 'Invalid target shoot slug.' };
+  }
+
+  const videosDir = resolveInsideRoot(mediaRoot, 'shoot', slug, 'videos');
+  const photosDir = resolveInsideRoot(mediaRoot, 'shoot', slug, 'photos');
+  const postersDir = resolveInsideRoot(mediaRoot, 'shoot', slug, 'posters');
+  fs.mkdirSync(videosDir, { recursive: true });
+  fs.mkdirSync(photosDir, { recursive: true });
+  fs.mkdirSync(postersDir, { recursive: true });
+
+  const finalFilename = makeUniqueDestinationFilename(videosDir, meta.safeFilename);
+  const destPath = resolveInsideRoot(mediaRoot, 'shoot', slug, 'videos', finalFilename);
+  await moveFileAcrossDevices(partPath, destPath);
+
+  const shootsDir = path.join(contentRoot, 'shoots');
+  fs.mkdirSync(shootsDir, { recursive: true });
+  const shootJsonPath = resolveInsideRoot(shootsDir, `${slug}.json`);
+
+  const existingConfigs = loadShootConfigs(shootsDir);
+  const existingCfg = existingConfigs.find((s) => s.slug === slug);
+
+  if (existingCfg) {
+    const nextVideos = [
+      ...existingCfg.videos,
+      {
+        file: finalFilename,
+        poster: '',
+        caption: meta.caption,
+        alt: meta.altText || existingCfg.title,
+      },
+    ];
+    writeJsonAtomic(shootJsonPath, {
+      title: existingCfg.title,
+      category: existingCfg.category,
+      year: existingCfg.year,
+      role: existingCfg.role,
+      description: existingCfg.description,
+      cover: existingCfg.cover,
+      displayOrder: existingCfg.displayOrder,
+      published: existingCfg.published,
+      videos: nextVideos,
+      photos: existingCfg.photos,
+    });
+  } else {
+    const nextOrder =
+      existingConfigs.length > 0
+        ? Math.min(...existingConfigs.map((c) => c.displayOrder)) - 1
+        : 1;
+    const shootMeta = meta.shootMetadata;
+    writeJsonAtomic(shootJsonPath, {
+      title: shootMeta?.title || slug,
+      category: shootMeta?.category || 'Cinematography',
+      year: shootMeta?.year || String(new Date().getFullYear()),
+      role: shootMeta?.role || 'Cinematographer & Editor',
+      description: shootMeta?.description || '',
+      cover: '',
+      displayOrder: nextOrder < 0 ? nextOrder : 0,
+      published: shootMeta?.published !== false,
+      videos: [
+        {
+          file: finalFilename,
+          poster: '',
+          caption: meta.caption,
+          alt: meta.altText || shootMeta?.title || slug,
+        },
+      ],
+      photos: [],
+    });
+  }
+
+  await fsp.rm(sessionDir, { recursive: true, force: true });
+
+  return {
+    ok: true,
+    targetType: 'shoot',
+    slug,
+    filename: finalFilename,
+    publicPath: `/media/shoot/${encodeURIComponent(slug)}/videos/${encodeURIComponent(finalFilename)}`,
+    sizeBytes: stat.size,
+  };
+}
+
+export async function abortVideoUpload(
+  uploadId: string,
+  options?: UploadRootsOptions,
+): Promise<boolean> {
+  if (!isValidUploadId(uploadId)) return false;
+  const { uploadsDir } = getRoots(options);
+  const sessionDir = getUploadSessionDir(uploadsDir, uploadId);
+  if (!fs.existsSync(sessionDir)) return false;
+  await fsp.rm(sessionDir, { recursive: true, force: true });
+  return true;
+}
+
+export function parseHttpByteRange(
+  rangeHeader: string | null,
+  totalSize: number,
+):
+  | { type: 'none' }
+  | { type: 'satisfiable'; start: number; end: number }
+  | { type: 'unsatisfiable' } {
+  if (!rangeHeader) return { type: 'none' };
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!match) return { type: 'unsatisfiable' };
+
+  const [, startStr, endStr] = match;
+  if (!startStr && !endStr) return { type: 'unsatisfiable' };
+  if (totalSize <= 0) return { type: 'unsatisfiable' };
+
+  if (!startStr && endStr) {
+    const suffixLength = Number(endStr);
+    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) {
+      return { type: 'unsatisfiable' };
+    }
+    const start = Math.max(0, totalSize - suffixLength);
+    return { type: 'satisfiable', start, end: totalSize - 1 };
+  }
+
+  const start = Number(startStr);
+  const rawEnd = endStr ? Number(endStr) : totalSize - 1;
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(rawEnd) ||
+    start < 0 ||
+    start >= totalSize ||
+    rawEnd < start
+  ) {
+    return { type: 'unsatisfiable' };
+  }
+
+  const end = Math.min(rawEnd, totalSize - 1);
+  return { type: 'satisfiable', start, end };
+}

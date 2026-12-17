@@ -13,9 +13,7 @@
     "whatsapp": "",
     "representation": "",
     "socials": [
-      { "label": "Vimeo", "url": "" },
-      { "label": "Instagram", "url": "" },
-      { "label": "IMDb", "url": "" }
+      { "label": "Facebook", "url": "https://www.facebook.com/share/1KJFfV7ukE/" }
     ]
   },
   "media": {

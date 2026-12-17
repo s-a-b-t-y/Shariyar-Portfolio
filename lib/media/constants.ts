@@ -6,7 +6,7 @@ export const IMAGE_EXTENSIONS = new Set([
   '.avif',
 ]);
 
-export const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm']);
+export const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.mkv']);
 
 export const EXAMPLE_SHOOT_SLUG = 'example-shoot';
 export const EXAMPLE_SHOOT_JSON = 'example.json';

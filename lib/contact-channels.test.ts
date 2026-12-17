@@ -7,6 +7,7 @@ import {
   buildTelHref,
   buildWhatsappUrl,
   escapeHtmlText,
+  formatSocialChannelDisplay,
   isValidSenderAddress,
   mergeSiteContact,
   validateContactFormPayload,
@@ -26,7 +27,7 @@ const baseSite: SiteSettingsView = {
   contactPhone: '+880 1850-832550',
   whatsapp: '',
   representation: '',
-  socialLinks: [],
+  socialLinks: [{ label: 'Facebook', url: 'https://www.facebook.com/share/1KJFfV7ukE/' }],
   logoPath: '/media/brand/kts-logo.png',
   faviconPath: '/media/brand/kts-favicon.png',
   portraitMedia: null,
@@ -150,16 +151,33 @@ test('buildWhatsappUrl formats raw phone numbers and preserves explicit URLs', (
   assert.equal(buildWhatsappUrl(''), null);
 });
 
-test('mergeSiteContact preserves configured contact email and phone when remote snapshot has blanks', () => {
+test('formatSocialChannelDisplay shows owner display name for Facebook and cleans other links', () => {
+  assert.equal(
+    formatSocialChannelDisplay({
+      label: 'Facebook',
+      url: 'https://www.facebook.com/share/1KJFfV7ukE/',
+    }),
+    'Khondokar Thanvir Sharia',
+  );
+  assert.equal(
+    formatSocialChannelDisplay({ label: 'Vimeo', url: 'https://www.vimeo.com/thanvir' }),
+    'vimeo.com',
+  );
+});
+
+test('mergeSiteContact preserves configured contact email, phone, and active socials when remote snapshot has blanks', () => {
   const remoteWithEmptyContact: SiteSettingsView = {
     ...baseSite,
     contactEmail: '',
     contactPhone: '',
+    socialLinks: [{ label: 'Vimeo', url: '' }],
     bio: 'Updated bio from remote',
   };
 
   const merged = mergeSiteContact(baseSite, remoteWithEmptyContact);
   assert.equal(merged.contactEmail, 'thanvirsharia494@gmail.com');
   assert.equal(merged.contactPhone, '+880 1850-832550');
+  assert.equal(merged.socialLinks.length, 1);
+  assert.equal(merged.socialLinks[0]?.label, 'Facebook');
   assert.equal(merged.bio, 'Updated bio from remote');
 });

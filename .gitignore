@@ -16,3 +16,7 @@ public/media/**/*
 !public/media/brand/*
 !public/media/profile/*
 !public/media/photography/*
+
+# Runtime admin credentials hash and temporary chunked upload staging
+.data/
+

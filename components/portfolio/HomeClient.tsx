@@ -15,6 +15,7 @@ import {
 import { DirectMailModal } from '@/components/portfolio/DirectMailModal';
 import { CinematicReveal } from '@/components/ui/CinematicReveal';
 import { ParallaxFrame } from '@/components/ui/ParallaxFrame';
+import { mergeShootLists, toStreamableMediaSrc } from '@/lib/media/media-url';
 
 interface HomeClientProps {
   initialCatalog: PortfolioCatalogData;
@@ -159,10 +160,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
   }, []);
 
   const site = mergeSiteContact(initialCatalog.site, remotePortfolio?.site);
-  const shoots =
-    remotePortfolio && remotePortfolio.shoots.length > 0
-      ? remotePortfolio.shoots
-      : initialCatalog.shoots;
+  const shoots = mergeShootLists(initialCatalog.shoots, remotePortfolio?.shoots);
   const photography =
     remotePortfolio && remotePortfolio.photography.length > 0
       ? remotePortfolio.photography
@@ -206,17 +204,17 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                   fetchPriority="high"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroBgFailed(true)}
-                  className="h-full w-full object-cover object-[56%_78%] sm:object-[54%_75%] md:ml-auto md:w-[88%] md:object-[52%_72%] lg:w-[82%] lg:object-[50%_68%]"
+                  className="h-full w-full object-cover object-[64%_84%] sm:object-[60%_80%] md:ml-auto md:w-[82%] md:object-[48%_74%] lg:w-[76%] lg:object-[46%_72%]"
                 />
               ) : null}
             </div>
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(ellipse_78%_76%_at_24%_52%,rgba(22,23,26,0.84)_0%,rgba(22,23,26,0.44)_56%,rgba(22,23,26,0.14)_100%)]"
+              className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(ellipse_78%_76%_at_24%_52%,rgba(22,23,26,0.86)_0%,rgba(22,23,26,0.46)_56%,rgba(22,23,26,0.14)_100%)]"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(180deg,rgba(22,23,26,0.74)_0%,rgba(22,23,26,0.34)_46%,rgba(22,23,26,0.68)_82%,#16171A_100%)] md:bg-[linear-gradient(90deg,#16171A_0%,#16171A_16%,rgba(22,23,26,0.88)_34%,rgba(22,23,26,0.46)_56%,rgba(22,23,26,0.16)_84%,rgba(22,23,26,0.32)_100%)]"
+              className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(180deg,rgba(22,23,26,0.76)_0%,rgba(22,23,26,0.38)_46%,rgba(22,23,26,0.68)_82%,#16171A_100%)] md:bg-[linear-gradient(90deg,#16171A_0%,#16171A_20%,rgba(22,23,26,0.88)_38%,rgba(22,23,26,0.44)_58%,rgba(22,23,26,0.16)_84%,rgba(22,23,26,0.32)_100%)]"
             />
             <div
               aria-hidden="true"
@@ -258,7 +256,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                 className="mt-10 w-full max-w-[1160px] border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
               >
                 <video
-                  src={site.heroMedia.publicPath}
+                  src={toStreamableMediaSrc(site.heroMedia.publicPath)}
                   poster={site.heroPosterPath ?? undefined}
                   controls
                   playsInline
@@ -305,9 +303,9 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                   id="cover-heading"
                   className="mt-5 font-[family-name:var(--font-display)] text-[clamp(1.66rem,5.5vw,5.15rem)] leading-[0.94] font-bold tracking-[-0.03em] text-[var(--text-primary)] uppercase"
                 >
-                  <span className="hero-line-mask">
+                  <span className="hero-line-mask hero-line-mask--glow">
                     <span
-                      className={`block whitespace-nowrap ${
+                      className={`hero-neon-red block whitespace-nowrap ${
                         heroRevealClass === 'animate' ? 'hero-line-enter-1' : ''
                       }`}
                     >
@@ -651,7 +649,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                         <div className="relative overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
                           {spread.media.kind === 'video' ? (
                             <video
-                              src={spread.media.src}
+                              src={toStreamableMediaSrc(spread.media.src)}
                               poster={spread.media.poster ?? undefined}
                               muted
                               loop
@@ -730,7 +728,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                           >
                             {spread.media.kind === 'video' ? (
                               <video
-                                src={spread.media.src}
+                                src={toStreamableMediaSrc(spread.media.src)}
                                 poster={spread.media.poster ?? undefined}
                                 muted
                                 loop

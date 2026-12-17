@@ -205,6 +205,39 @@ html[data-intro-seen="1"] [data-intro-overlay] {
   overflow: hidden;
 }
 
+.hero-line-mask--glow {
+  padding: 0.28em 0.38em;
+  margin: -0.28em -0.38em;
+}
+
+@keyframes heroNeonPulse {
+  0%,
+  100% {
+    text-shadow:
+      0 0 3px rgba(255, 224, 228, 0.58),
+      0 0 12px rgba(255, 42, 58, 0.78),
+      0 0 28px rgba(232, 22, 42, 0.54),
+      0 0 56px rgba(196, 14, 34, 0.36);
+  }
+  50% {
+    text-shadow:
+      0 0 5px rgba(255, 232, 235, 0.7),
+      0 0 16px rgba(255, 52, 68, 0.9),
+      0 0 36px rgba(238, 28, 48, 0.64),
+      0 0 68px rgba(206, 18, 38, 0.44);
+  }
+}
+
+.hero-neon-red {
+  color: #ff3846;
+  text-shadow:
+    0 0 4px rgba(255, 224, 228, 0.6),
+    0 0 14px rgba(255, 42, 58, 0.8),
+    0 0 32px rgba(232, 22, 42, 0.56),
+    0 0 60px rgba(196, 14, 34, 0.38);
+  animation: heroNeonPulse 4.6s ease-in-out infinite;
+}
+
 .hero-line-enter-1 {
   animation: heroLineReveal 620ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
 }
@@ -507,6 +540,96 @@ html[data-intro-seen="1"] [data-intro-overlay] {
     }
   }
 
+  .glass-contact-card,
+  .glass-contact-panel {
+    position: relative;
+    overflow: hidden;
+    border-radius: 16px;
+    background-color: rgba(27, 29, 33, 0.92);
+    border: 1px solid rgba(185, 186, 195, 0.2);
+    box-shadow:
+      0 18px 42px rgba(0, 0, 0, 0.42),
+      inset 0 1px 0 rgba(243, 242, 239, 0.1);
+  }
+
+  .glass-contact-card {
+    background-image:
+      radial-gradient(circle at 6% 4%, rgba(84, 138, 224, 0.085), transparent 46%),
+      radial-gradient(circle at 96% 96%, rgba(214, 72, 72, 0.075), transparent 48%);
+  }
+
+  .glass-contact-panel {
+    border-color: rgba(185, 186, 195, 0.24);
+    background-image:
+      radial-gradient(circle at 8% 0%, rgba(84, 138, 224, 0.12), transparent 48%),
+      radial-gradient(circle at 95% 100%, rgba(214, 72, 72, 0.105), transparent 50%);
+    box-shadow:
+      0 22px 50px rgba(0, 0, 0, 0.46),
+      -10px -6px 28px rgba(84, 138, 224, 0.055),
+      10px 8px 28px rgba(214, 72, 72, 0.055),
+      inset 0 1px 0 rgba(243, 242, 239, 0.13);
+  }
+
+  @media (min-width: 768px) {
+    .glass-contact-card,
+    .glass-contact-panel {
+      border-radius: 18px;
+    }
+  }
+
+  @supports (backdrop-filter: blur(1px)) {
+    .glass-contact-card {
+      background-color: rgba(27, 29, 33, 0.72);
+      backdrop-filter: blur(16px) saturate(135%);
+      -webkit-backdrop-filter: blur(16px) saturate(135%);
+    }
+
+    .glass-contact-panel {
+      background-color: rgba(27, 29, 33, 0.66);
+      backdrop-filter: blur(20px) saturate(140%);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+    }
+  }
+
+  .glass-contact-input-wrap {
+    border-radius: 12px;
+    background-color: rgba(16, 17, 20, 0.86);
+    border: 1px solid rgba(185, 186, 195, 0.2);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36);
+    transition:
+      border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 180ms ease;
+  }
+
+  .glass-contact-input-wrap:hover {
+    border-color: rgba(185, 186, 195, 0.36);
+  }
+
+  .glass-contact-input-wrap:focus-within {
+    background-color: rgba(14, 15, 18, 0.96);
+    border-color: rgba(243, 242, 239, 0.84);
+    box-shadow:
+      0 0 0 3px rgba(243, 242, 239, 0.16),
+      0 0 20px rgba(84, 138, 224, 0.12),
+      inset 0 1px 2px rgba(0, 0, 0, 0.36);
+  }
+
+  .glass-contact-input-wrap--error {
+    border-color: rgba(214, 72, 72, 0.72);
+    box-shadow: 0 0 0 2px rgba(214, 72, 72, 0.16);
+  }
+
+  .glass-contact-input-wrap--error:focus-within {
+    border-color: rgba(244, 108, 108, 0.92);
+    box-shadow: 0 0 0 3px rgba(214, 72, 72, 0.24);
+  }
+
+  .glass-contact-input-wrap input:focus-visible,
+  .glass-contact-input-wrap textarea:focus-visible {
+    outline: none;
+  }
+
   .btn-click-ripple {
     position: absolute;
     z-index: 3;
@@ -750,6 +873,9 @@ html[data-intro-seen="1"] [data-intro-overlay] {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
+  }
+  .hero-neon-red {
+    animation: none !important;
   }
   .intro-sweep-anim {
     display: none !important;
