@@ -1,0 +1,207 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mdsabty9@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidSocialLinks(data) {
+      return !('socialLinks' in data) || (
+        data.socialLinks is list &&
+        data.socialLinks.size() <= 10 &&
+        (
+          data.socialLinks.size() == 0 ||
+          (
+            data.socialLinks[0] is map &&
+            data.socialLinks[0].keys().hasAll(['label', 'url']) &&
+            data.socialLinks[0].keys().hasOnly(['label', 'url']) &&
+            data.socialLinks[0].label is string &&
+            data.socialLinks[0].label.size() <= 60 &&
+            data.socialLinks[0].url is string &&
+            data.socialLinks[0].url.size() <= 500
+          )
+        )
+      );
+    }
+
+    function isValidPortfolioSettings(data) {
+      return data.keys().hasAll(['siteName', 'professionalTitle', 'published', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'siteName', 'professionalTitle', 'location', 'bio', 'availabilityNote',
+          'contactEmail', 'contactPhone', 'whatsapp', 'representation', 'socialLinks',
+          'logoPath', 'faviconPath', 'heroMediaPath', 'heroPosterPath',
+          'showreelPath', 'showreelPosterPath', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.siteName is string && data.siteName.size() <= 120 &&
+        data.professionalTitle is string && data.professionalTitle.size() <= 140 &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isOptionalString(data, 'location', 140) &&
+        isOptionalString(data, 'bio', 4000) &&
+        isOptionalString(data, 'availabilityNote', 300) &&
+        isOptionalString(data, 'contactEmail', 200) &&
+        isOptionalString(data, 'contactPhone', 60) &&
+        isOptionalString(data, 'whatsapp', 60) &&
+        isOptionalString(data, 'representation', 200) &&
+        isOptionalString(data, 'logoPath', 500) &&
+        isOptionalString(data, 'faviconPath', 500) &&
+        isOptionalString(data, 'heroMediaPath', 500) &&
+        isOptionalString(data, 'heroPosterPath', 500) &&
+        isOptionalString(data, 'showreelPath', 500) &&
+        isOptionalString(data, 'showreelPosterPath', 500) &&
+        isValidSocialLinks(data);
+    }
+
+    function isValidShoot(data) {
+      return data.keys().hasAll(['slug', 'title', 'sortOrder', 'published', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'slug', 'title', 'category', 'year', 'role', 'description',
+          'coverPath', 'sortOrder', 'published', 'createdAt', 'updatedAt'
+        ]) &&
+        data.slug is string && data.slug.size() > 0 && data.slug.size() <= 100 &&
+        data.slug.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$') &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.sortOrder is int &&
+        data.published is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isOptionalString(data, 'category', 100) &&
+        isOptionalString(data, 'year', 20) &&
+        isOptionalString(data, 'role', 160) &&
+        isOptionalString(data, 'description', 4000) &&
+        isOptionalString(data, 'coverPath', 500);
+    }
+
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll([
+          'publicPath', 'filename', 'mediaKind', 'section',
+          'sortOrder', 'available', 'isSelected', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'publicPath', 'filename', 'mediaKind', 'section', 'shootSlug',
+          'altText', 'caption', 'posterPath', 'sortOrder', 'available',
+          'isSelected', 'createdAt', 'updatedAt'
+        ]) &&
+        data.publicPath is string && data.publicPath.size() >= 1 && data.publicPath.size() <= 600 &&
+        data.filename is string && data.filename.size() >= 1 && data.filename.size() <= 260 &&
+        data.mediaKind in ['image', 'video'] &&
+        data.section in ['brand', 'hero', 'photography', 'showreel', 'shoot_photo', 'shoot_video', 'shoot_poster'] &&
+        data.sortOrder is int &&
+        data.available is bool &&
+        data.isSelected is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        isOptionalString(data, 'shootSlug', 100) &&
+        isOptionalString(data, 'altText', 500) &&
+        isOptionalString(data, 'caption', 1000) &&
+        isOptionalString(data, 'posterPath', 600);
+    }
+
+    // Boot-time connectivity check target
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admin lookup records (never client-writable)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
+      allow list, write: if false;
+    }
+
+    // Portfolio settings
+    match /portfolioSettings/{settingsId} {
+      allow get: if isValidId(settingsId) && (resource == null || existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(settingsId) &&
+        isValidPortfolioSettings(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(settingsId) &&
+        isValidPortfolioSettings(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'siteName', 'professionalTitle', 'location', 'bio', 'availabilityNote',
+          'contactEmail', 'contactPhone', 'whatsapp', 'representation', 'socialLinks',
+          'logoPath', 'faviconPath', 'heroMediaPath', 'heroPosterPath',
+          'showreelPath', 'showreelPosterPath', 'published', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(settingsId);
+    }
+
+    // Shoots catalog
+    match /shoots/{shootId} {
+      allow get: if isValidId(shootId) && (resource == null || existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(shootId) &&
+        isValidShoot(incoming()) &&
+        incoming().slug == shootId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(shootId) &&
+        isValidShoot(incoming()) &&
+        incoming().slug == existing().slug &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'year', 'role', 'description',
+          'coverPath', 'sortOrder', 'published', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(shootId);
+    }
+
+    // Media assets catalog
+    match /mediaAssets/{assetId} {
+      allow get: if isValidId(assetId) && (resource == null || existing().available == true || isAdmin());
+      allow list: if existing().available == true || isAdmin();
+      allow create: if isAdmin() && isValidId(assetId) &&
+        isValidMediaAsset(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(assetId) &&
+        isValidMediaAsset(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'publicPath', 'filename', 'mediaKind', 'section', 'shootSlug',
+          'altText', 'caption', 'posterPath', 'sortOrder', 'available',
+          'isSelected', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(assetId);
+    }
+  }
+}

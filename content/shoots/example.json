@@ -1,0 +1,25 @@
+{
+  "title": "Example Shoot (Template Only)",
+  "category": "Narrative",
+  "year": "2026",
+  "role": "Director of Photography & Editor",
+  "description": "Copy this file to content/shoots/<project-slug>.json, drop media under public/media/shoot/<project-slug>/{videos,photos,posters}/, set published to true when ready, and run npm run media:sync.",
+  "cover": "cover-poster.jpg",
+  "displayOrder": 1,
+  "published": false,
+  "videos": [
+    {
+      "file": "main-cut.mp4",
+      "poster": "main-cut-poster.jpg",
+      "caption": "Director's cut (optional caption)",
+      "alt": "Main cut video frame"
+    }
+  ],
+  "photos": [
+    {
+      "file": "still-01.jpg",
+      "alt": "Anamorphic exterior frame",
+      "caption": "Optional still caption"
+    }
+  ]
+}

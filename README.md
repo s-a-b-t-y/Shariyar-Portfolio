@@ -1,11 +1,69 @@
-<div align="center">
+# KHONDOKAR THANVIR SHARIA — Portfolio
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Standalone Next.js App Router portfolio backed by Firebase Firestore and a local SQLite + Drizzle file-drop media workflow.
 
-  <h1>Built with AI Studio</h2>
+## 1. Routes & Navigation
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+Exact 4 public routes and navbar labels:
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+- `/` — **Home**: Centered typographic/visual editorial cover, 3-part Profile section (portrait, introduction, skills/experience), optional Collaborators row, alternating Selected Projects spreads, and closing Contact panel + shared footer.
+- `/photography` — **Photography**: Mixed portrait and landscape stills spreads with lazy loading below the fold and an accessible fullscreen lightbox viewer (`ArrowLeft`, `ArrowRight`, `Escape`, focus restoration).
+- `/shoot` — **Shoot**: Cinema-wide Main Showreel showcase followed by project spread groups (lead film/frame, supporting stills, brief credits) and an accessible video/stills dialog that pauses playback on close.
+- `/contact-info` — **Contact Info**: Clean matte-charcoal layout showing populated client bio, availability, representation, email, phone, WhatsApp, location, and social/reel links.
 
-</div>
+## 2. Local Setup & Commands
+
+```bash
+npm install
+cp .env.example .env
+npm run db:migrate
+npm run media:sync
+npm run dev
+```
+
+Open `http://localhost:3000`.
+
+### Scripts
+
+- `npm run dev` — start the local Next.js development server on port `3000`.
+- `npm run db:generate` — generate Drizzle SQL migrations after updating `lib/db/schema.ts`.
+- `npm run db:migrate` — create the database directory if missing and apply tracked migrations in `drizzle/` to `DATABASE_PATH` (`./data/portfolio.sqlite` by default).
+- `npm run media:sync` — scan `public/media/` and `content/` and upsert approved references into SQLite inside a single transaction.
+- `npm run build` / `npm run start` — build and serve the production Next.js app.
+- `npm run lint` — run TypeScript strict checking (`tsc --noEmit`) and ESLint (including `@firebase/eslint-plugin-security-rules` on `firestore.rules`).
+
+## 3. Media Drop Folders & Missing-Asset Notes
+
+Until a client hero still/clip, portrait photo, collaborator logos, or shoot media are supplied, the site keeps missing fields intentionally quiet (typographic cover, monogram portrait plate, no placeholder instructions shown on live pages). Drop client assets into these exact folders without editing application code:
+
+| Asset | Destination Folder |
+| --- | --- |
+| Brand logo & favicon | `public/media/brand/` |
+| Profile portrait image | `public/media/profile/` |
+| Approved collaborator / client logos | `public/media/collaborators/` |
+| Homepage cover still or clip | `public/media/hero/` |
+| Photography gallery (portrait & landscape) | `public/media/photography/` |
+| Main showreel & poster | `public/media/showreel/` |
+| Shoot videos | `public/media/shoot/<project-slug>/videos/` |
+| Shoot supporting stills | `public/media/shoot/<project-slug>/photos/` |
+| Shoot covers & video posters | `public/media/shoot/<project-slug>/posters/` |
+
+### Content Configuration (`content/`)
+
+- `content/site.json`:
+  - `siteName`, `professionalTitle`, `location`, `bio`, `availabilityNote`
+  - `skills`: array of skill/discipline strings (e.g. `["Cinematography", "Color & Editing", "Commercial Directing"]`)
+  - `experience`: array of `{ "role", "organization", "period" }`
+  - `collaborators`: optional array of `{ "name", "file", "url" }` (any image placed in `public/media/collaborators/` is also auto-discovered)
+  - `contact`: `email`, `phone`, `whatsapp`, `representation`, `socials`
+  - `media`: `logo`, `favicon`, `portrait` (`file`, `alt`), `hero` (`file`, `poster`, `alt`), `showreel` (`file`, `poster`, `title`, `alt`, `caption`)
+  - `photography`: optional ordering, `alt`, and `caption` per filename
+- `content/shoots/<project-slug>.json`:
+  - Copy `content/shoots/example.json` and set `"published": true` with `title`, `category`, `year`, `role`, `description`, `cover`, `videos`, and `photos`.
+  - `example-shoot` and `example.json` are excluded from live output.
+- After dropping media or updating JSON metadata, run `npm run media:sync` and refresh the browser. In a production `next start` deployment, run `npm run db:migrate && npm run media:sync` before starting the server.
+
+## 4. Firebase Firestore & Security Rules
+
+- Firebase configuration is stored in `firebase-applet-config.json` and initialized in `lib/firebase/client.ts` with `firebaseConfig.firestoreDatabaseId`.
+- Schema blueprint is documented in `firebase-blueprint.json`, and security rules are enforced in `firestore.rules` (published collections are publicly readable; all writes require verified admin authentication and strict schema/size checks).

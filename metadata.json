@@ -1,0 +1,6 @@
+{
+  "name": "Cinematographer Portfolio",
+  "description": "Matte charcoal portfolio scaffold for a cinematographer and video editor with SQLite and local media sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

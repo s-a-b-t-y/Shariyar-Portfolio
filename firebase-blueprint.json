@@ -1,0 +1,133 @@
+{
+  "entities": {
+    "PortfolioSettings": {
+      "title": "PortfolioSettings",
+      "description": "Public portfolio site identity, hero, showreel, and published contact channels.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "maxLength": 120 },
+        "professionalTitle": { "type": "string", "maxLength": 140 },
+        "location": { "type": "string", "maxLength": 140 },
+        "bio": { "type": "string", "maxLength": 4000 },
+        "availabilityNote": { "type": "string", "maxLength": 300 },
+        "contactEmail": { "type": "string", "maxLength": 200 },
+        "contactPhone": { "type": "string", "maxLength": 60 },
+        "whatsapp": { "type": "string", "maxLength": 60 },
+        "representation": { "type": "string", "maxLength": 200 },
+        "socialLinks": { "type": "array" },
+        "logoPath": { "type": "string", "maxLength": 500 },
+        "faviconPath": { "type": "string", "maxLength": 500 },
+        "heroMediaPath": { "type": "string", "maxLength": 500 },
+        "heroPosterPath": { "type": "string", "maxLength": 500 },
+        "showreelPath": { "type": "string", "maxLength": 500 },
+        "showreelPosterPath": { "type": "string", "maxLength": 500 },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "siteName",
+        "professionalTitle",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Shoot": {
+      "title": "Shoot",
+      "description": "Cinematography and video editing project metadata.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "maxLength": 100, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 100 },
+        "year": { "type": "string", "maxLength": 20 },
+        "role": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "coverPath": { "type": "string", "maxLength": 500 },
+        "sortOrder": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "slug",
+        "title",
+        "sortOrder",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Media catalog reference for brand, hero, photography, showreel, and shoot assets.",
+      "type": "object",
+      "properties": {
+        "publicPath": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "filename": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "mediaKind": { "type": "string", "enum": ["image", "video"] },
+        "section": {
+          "type": "string",
+          "enum": [
+            "brand",
+            "hero",
+            "photography",
+            "showreel",
+            "shoot_photo",
+            "shoot_video",
+            "shoot_poster"
+          ]
+        },
+        "shootSlug": { "type": "string", "maxLength": 100 },
+        "altText": { "type": "string", "maxLength": 500 },
+        "caption": { "type": "string", "maxLength": 1000 },
+        "posterPath": { "type": "string", "maxLength": 600 },
+        "sortOrder": { "type": "integer" },
+        "available": { "type": "boolean" },
+        "isSelected": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "publicPath",
+        "filename",
+        "mediaKind",
+        "section",
+        "sortOrder",
+        "available",
+        "isSelected",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Server-managed administrator role marker document.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/portfolioSettings/{settingsId}": {
+      "schema": { "$ref": "#/entities/PortfolioSettings" },
+      "description": "Singleton site settings document (e.g. default)."
+    },
+    "/shoots/{shootId}": {
+      "schema": { "$ref": "#/entities/Shoot" },
+      "description": "Cinematography and video editing shoot projects keyed by slug."
+    },
+    "/mediaAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Media catalog records for photography, showreel, hero, brand, and shoot assets."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Trusted administrator lookup documents."
+    }
+  }
+}

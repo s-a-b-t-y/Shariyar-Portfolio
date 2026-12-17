@@ -1,0 +1,581 @@
+@import "tailwindcss";
+
+:root {
+  /* Matte Charcoal Editorial Palette */
+  --bg-canvas: #151515;
+  --bg-surface: #1c1c1c;
+  --bg-elevated: #242424;
+  --border-hairline: #353535;
+  --border-strong: #4d4c49;
+
+  --text-primary: #f2f0ea;
+  --text-secondary: #b7b4ad;
+  --text-muted: #8a8780;
+
+  /* Neutral Off-White UI Actions */
+  --ui-solid-bg: #f2f0ea;
+  --ui-solid-bg-hover: #ffffff;
+  --ui-solid-ink: #151515;
+
+  /* KREVO Credit Accent Only */
+  --krevo-accent: #d4b78a;
+  --krevo-accent-hover: #e2caa3;
+}
+
+@theme inline {
+  --font-display: var(--font-archivo), var(--font-jakarta), system-ui, sans-serif;
+  --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+}
+
+html {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+::selection {
+  background-color: var(--ui-solid-bg);
+  color: var(--ui-solid-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 3px;
+}
+
+html[data-intro-seen="1"] [data-intro-overlay] {
+  display: none !important;
+}
+
+@keyframes introReveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes introSweep {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(280%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes introLineExpand {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.4;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes introCssFailsafe {
+  0%,
+  72% {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+.intro-overlay-fade {
+  transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-intro-overlay][data-phase="active"] {
+  animation: introCssFailsafe 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.intro-reveal-anim {
+  animation: introReveal 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.intro-sweep-anim {
+  animation: introSweep 520ms cubic-bezier(0.25, 0.46, 0.45, 0.94) 140ms both;
+}
+
+.intro-line-anim {
+  animation: introLineExpand 460ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+}
+
+.cinematic-reveal {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 680ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 760ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.cinematic-reveal[data-reveal-state='hidden-below'] {
+  opacity: 0;
+  transform: translate3d(0, 26px, 0) scale(0.992);
+}
+
+.cinematic-reveal[data-reveal-state='hidden-above'] {
+  opacity: 0;
+  transform: translate3d(0, -20px, 0) scale(0.992);
+}
+
+.cinematic-reveal[data-reveal-delay='75'] {
+  transition-delay: 75ms;
+}
+
+.cinematic-reveal[data-reveal-delay='150'] {
+  transition-delay: 150ms;
+}
+
+.cinematic-reveal[data-reveal-delay='225'] {
+  transition-delay: 225ms;
+}
+
+.cinematic-parallax-layer {
+  transform: translate3d(0, var(--parallax-y, 0px), 0) scale(1.045);
+  transition: transform 90ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.cinematic-scroll-rail {
+  transform: scaleX(var(--scroll-progress, 0));
+  transform-origin: left center;
+  will-change: transform;
+}
+
+@keyframes waterWaveSway {
+  0% {
+    transform: translate3d(-3%, -6%, 0) rotate(-1.5deg);
+  }
+  100% {
+    transform: translate3d(3%, -9%, 0) rotate(2deg);
+  }
+}
+
+@keyframes waterCrestSway {
+  0% {
+    transform: translate3d(3%, -4%, 0) rotate(2deg);
+  }
+  100% {
+    transform: translate3d(-3%, -8%, 0) rotate(-2deg);
+  }
+}
+
+@keyframes btnClickRipple {
+  0% {
+    transform: scale(0);
+    opacity: 0.92;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@layer components {
+  .btn-water {
+    color: var(--text-primary);
+    overflow: hidden;
+    isolation: isolate;
+    transition:
+      transform 145ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      color 260ms cubic-bezier(0.22, 1, 0.36, 1) 60ms,
+      border-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 240ms ease;
+    will-change: transform;
+  }
+
+  .btn-water:not(.fixed) {
+    position: relative;
+  }
+
+  .btn-water > :not(.btn-click-ripple) {
+    position: relative;
+    z-index: 2;
+  }
+
+  .btn-water::before,
+  .btn-water::after {
+    content: '';
+    position: absolute;
+    left: -28%;
+    right: -28%;
+    top: -45%;
+    height: 230%;
+    border-radius: 42% 46% 0 0;
+    pointer-events: none;
+    transform: translate3d(0, 82%, 0) rotate(0deg);
+    will-change: transform;
+  }
+
+  .btn-water::before {
+    z-index: 0;
+    background-color: var(--ui-solid-bg);
+    transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .btn-water::after {
+    z-index: 1;
+    border-radius: 47% 38% 0 0;
+    background-color: rgba(255, 255, 255, 0.32);
+    transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .btn-water--muted {
+    background-color: var(--bg-surface);
+    border-color: var(--border-hairline);
+    color: var(--text-secondary);
+  }
+
+  .btn-water--surface {
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+  }
+
+  .btn-water:hover,
+  .btn-water:focus-visible {
+    color: var(--ui-solid-ink);
+    border-color: var(--ui-solid-bg);
+  }
+
+  .btn-water:hover::before,
+  .btn-water:focus-visible::before {
+    transform: translate3d(0, -7%, 0) rotate(2deg);
+    animation: waterWaveSway 2.4s ease-in-out 380ms infinite alternate;
+  }
+
+  .btn-water:hover::after,
+  .btn-water:focus-visible::after {
+    transform: translate3d(0, -5%, 0) rotate(-2deg);
+    animation: waterCrestSway 2.9s ease-in-out 380ms infinite alternate;
+  }
+
+  .btn-water--solid {
+    background-color: var(--ui-solid-bg);
+    color: var(--ui-solid-ink);
+    border: 1px solid var(--ui-solid-bg);
+  }
+
+  .btn-water--solid::before {
+    background-color: var(--bg-surface);
+  }
+
+  .btn-water--solid::after {
+    background-color: rgba(242, 240, 234, 0.14);
+  }
+
+  .btn-water--solid:hover,
+  .btn-water--solid:focus-visible {
+    color: var(--text-primary);
+    border-color: var(--text-primary);
+  }
+
+  .btn-water:active,
+  .btn-water.is-click-pressed,
+  .btn-clicky:active,
+  .btn-clicky.is-click-pressed {
+    transform: translate3d(0, 2px, 0) scale(0.965);
+  }
+
+  .btn-clicky-card {
+    transition:
+      transform 145ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      border-color 280ms ease,
+      background-color 280ms ease;
+    will-change: transform;
+  }
+
+  .btn-clicky-card:active,
+  .btn-clicky-card.is-click-pressed {
+    transform: translate3d(0, 2px, 0) scale(0.985);
+  }
+
+  .btn-click-ripple {
+    position: absolute;
+    z-index: 3;
+    border-radius: 9999px;
+    pointer-events: none;
+    background: radial-gradient(
+      circle,
+      rgba(242, 240, 234, 0.48) 0%,
+      rgba(242, 240, 234, 0.18) 54%,
+      transparent 72%
+    );
+    animation: btnClickRipple 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: transform, opacity;
+  }
+
+  .btn-water:not(.btn-water--solid):hover .btn-click-ripple,
+  .btn-water:not(.btn-water--solid):focus-visible .btn-click-ripple,
+  .btn-water--solid:not(:hover):not(:focus-visible) .btn-click-ripple {
+    background: radial-gradient(
+      circle,
+      rgba(21, 21, 21, 0.28) 0%,
+      rgba(21, 21, 21, 0.1) 54%,
+      transparent 72%
+    );
+  }
+
+  .contact-channel-link {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    transition:
+      transform 145ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      background-color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .contact-channel-link > * {
+    position: relative;
+    z-index: 2;
+  }
+
+  .contact-channel-link::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background: linear-gradient(
+      to top,
+      rgba(242, 240, 234, 0.065) 0%,
+      rgba(242, 240, 234, 0.025) 65%,
+      transparent 100%
+    );
+    transform: translate3d(0, 100%, 0);
+    transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+  }
+
+  .contact-channel-link::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    z-index: 3;
+    background-color: var(--ui-solid-bg);
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+  }
+
+  .contact-channel-link:hover::before,
+  .contact-channel-link:focus-visible::before {
+    transform: translate3d(0, 0, 0);
+  }
+
+  .contact-channel-link:hover::after,
+  .contact-channel-link:focus-visible::after {
+    transform: scaleX(1);
+  }
+
+  .contact-channel-icon {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    background-color: var(--bg-canvas);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    transition:
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 260ms cubic-bezier(0.22, 1, 0.36, 1) 40ms,
+      border-color 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .contact-channel-icon > svg {
+    position: relative;
+    z-index: 2;
+  }
+
+  .contact-channel-icon::before,
+  .contact-channel-icon::after {
+    content: '';
+    position: absolute;
+    left: -30%;
+    right: -30%;
+    top: -45%;
+    height: 230%;
+    border-radius: 42% 46% 0 0;
+    pointer-events: none;
+    transform: translate3d(0, 88%, 0) rotate(0deg);
+    will-change: transform;
+  }
+
+  .contact-channel-icon::before {
+    z-index: 0;
+    background-color: var(--ui-solid-bg);
+    transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .contact-channel-icon::after {
+    z-index: 1;
+    border-radius: 47% 38% 0 0;
+    background-color: rgba(255, 255, 255, 0.32);
+    transition: transform 450ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .contact-channel-link:hover .contact-channel-icon,
+  .contact-channel-link:focus-visible .contact-channel-icon {
+    color: var(--ui-solid-ink);
+    border-color: var(--ui-solid-bg);
+    transform: scale(1.05);
+  }
+
+  .contact-channel-link:hover .contact-channel-icon::before,
+  .contact-channel-link:focus-visible .contact-channel-icon::before {
+    transform: translate3d(0, -8%, 0) rotate(2deg);
+    animation: waterWaveSway 2.4s ease-in-out 360ms infinite alternate;
+  }
+
+  .contact-channel-link:hover .contact-channel-icon::after,
+  .contact-channel-link:focus-visible .contact-channel-icon::after {
+    transform: translate3d(0, -5%, 0) rotate(-2deg);
+    animation: waterCrestSway 2.9s ease-in-out 360ms infinite alternate;
+  }
+
+  .contact-channel-value {
+    color: var(--text-primary);
+    transition:
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .contact-channel-link:hover .contact-channel-value,
+  .contact-channel-link:focus-visible .contact-channel-value {
+    color: var(--ui-solid-bg-hover);
+    transform: translate3d(4px, 0, 0);
+  }
+
+  .contact-channel-arrow {
+    color: var(--text-muted);
+    transition:
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .contact-channel-link:hover .contact-channel-arrow,
+  .contact-channel-link:focus-visible .contact-channel-arrow {
+    color: var(--text-primary);
+    transform: translate3d(3px, -3px, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+  .btn-water::before,
+  .btn-water::after,
+  .btn-click-ripple,
+  .contact-channel-link::before,
+  .contact-channel-link::after,
+  .contact-channel-icon::before,
+  .contact-channel-icon::after {
+    display: none !important;
+  }
+  .btn-water:hover,
+  .btn-water:focus-visible {
+    background-color: var(--ui-solid-bg) !important;
+    color: var(--ui-solid-ink) !important;
+  }
+  .btn-water--solid:hover,
+  .btn-water--solid:focus-visible {
+    background-color: var(--bg-surface) !important;
+    color: var(--text-primary) !important;
+  }
+  .contact-channel-link:hover .contact-channel-icon,
+  .contact-channel-link:focus-visible .contact-channel-icon {
+    background-color: var(--ui-solid-bg) !important;
+    color: var(--ui-solid-ink) !important;
+    transform: none !important;
+  }
+  .contact-channel-link:hover .contact-channel-value,
+  .contact-channel-link:focus-visible .contact-channel-value,
+  .contact-channel-link:hover .contact-channel-arrow,
+  .contact-channel-link:focus-visible .contact-channel-arrow {
+    transform: none !important;
+  }
+  .btn-water:active,
+  .btn-water.is-click-pressed,
+  .btn-clicky:active,
+  .btn-clicky.is-click-pressed,
+  .btn-clicky-card:active,
+  .btn-clicky-card.is-click-pressed {
+    transform: none !important;
+  }
+  .cinematic-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .cinematic-parallax-layer {
+    transform: none !important;
+    transition: none !important;
+  }
+  .intro-overlay-fade {
+    transition: opacity 220ms ease-out !important;
+  }
+  [data-intro-overlay][data-phase="active"] {
+    animation: introCssFailsafe 0.85s ease-out forwards !important;
+  }
+  .intro-reveal-anim,
+  .intro-line-anim {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .intro-sweep-anim {
+    display: none !important;
+  }
+}

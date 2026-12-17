@@ -1,0 +1,103 @@
+{
+  "siteName": "KHONDOKAR THANVIR SHARIA",
+  "professionalTitle": "Cinematographer & Video Editor",
+  "location": "",
+  "bio": "",
+  "availabilityNote": "",
+  "skills": [],
+  "experience": [],
+  "collaborators": [],
+  "contact": {
+    "email": "thanvirsharia494@gmail.com",
+    "phone": "+880 1850-832550",
+    "whatsapp": "",
+    "representation": "",
+    "socials": [
+      { "label": "Vimeo", "url": "" },
+      { "label": "Instagram", "url": "" },
+      { "label": "IMDb", "url": "" }
+    ]
+  },
+  "media": {
+    "logo": "kts-logo.png",
+    "favicon": "kts-favicon.png",
+    "portrait": {
+      "file": "portrait.png",
+      "alt": "KHONDOKAR THANVIR SHARIA portrait"
+    },
+    "hero": {
+      "file": "",
+      "poster": "",
+      "alt": ""
+    },
+    "showreel": {
+      "file": "",
+      "poster": "",
+      "title": "",
+      "alt": "",
+      "caption": ""
+    }
+  },
+  "photography": [
+    {
+      "file": "02-ronin-event-shoot.png",
+      "alt": "Ronin Event Unit",
+      "caption": "On Set · Handheld DJI Ronin stabilizer coverage during live indoor production."
+    },
+    {
+      "file": "01-crimson-studio-portrait.png",
+      "alt": "Crimson Light Study",
+      "caption": "Portrait · Dramatic crimson key lighting study in dark studio ambient."
+    },
+    {
+      "file": "03-dusk-silhouette.png",
+      "alt": "Dusk Tree Framing",
+      "caption": "Location · Natural frame silhouette with gimbal rig at twilight."
+    },
+    {
+      "file": "04-camera-lcd-portrait.png",
+      "alt": "Frame Within Frame",
+      "caption": "On Set · Candid natural-light portrait framed inside the cinema body monitor."
+    },
+    {
+      "file": "05-green-screen-stage.png",
+      "alt": "Chroma Key Setup",
+      "caption": "On Set · Studio green-screen filming rig with wireless audio monitoring."
+    },
+    {
+      "file": "06-bamboo-shade-portrait.png",
+      "alt": "Bamboo Canopy Study",
+      "caption": "Portrait · Diffused natural daylight filtering through overhead bamboo latticework."
+    },
+    {
+      "file": "07-corridor-gimbal-pov.png",
+      "alt": "Corridor Tracking Rig",
+      "caption": "On Set · Low-clearance tracking shot rehearsal with full Ronin cinema cage."
+    },
+    {
+      "file": "08-roadside-pine-profile.png",
+      "alt": "Coastal Pines Profile",
+      "caption": "Portrait · Warm afternoon side-profile study along lined coastal pines."
+    },
+    {
+      "file": "09-after-effects-roto.png",
+      "alt": "After Effects Rotoscope",
+      "caption": "Post-Production · Frame-accurate roto brush and timeline compositing pass."
+    },
+    {
+      "file": "10-river-bridge-frame.png",
+      "alt": "Suspension Bridge Location",
+      "caption": "Location · Daylight scouting portrait with DSLR body above the river crossing."
+    },
+    {
+      "file": "11-camera-in-hand.png",
+      "alt": "Between Takes",
+      "caption": "On Set · Overhead still of cinema camera rig resting between setups."
+    },
+    {
+      "file": "12-cafe-table-still.png",
+      "alt": "Morning Table Still",
+      "caption": "Still Life · Warm cafe depth study capturing foreground ceramic reflection."
+    }
+  ]
+}
