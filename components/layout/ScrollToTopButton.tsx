@@ -30,7 +30,7 @@ export function ScrollToTopButton() {
       aria-label="Scroll back to top"
       aria-hidden={!visible}
       tabIndex={visible ? 0 : -1}
-      className={`btn-water btn-water--surface group fixed right-5 bottom-5 z-30 inline-flex h-11 w-11 items-center justify-center border border-[var(--border-strong)] backdrop-blur-sm sm:right-8 sm:bottom-8 ${
+      className={`btn-water btn-water--glass group fixed right-5 bottom-5 z-30 inline-flex h-11 w-11 items-center justify-center rounded-xl backdrop-blur-xl backdrop-saturate-150 sm:right-8 sm:bottom-8 ${
         visible
           ? 'pointer-events-auto translate-y-0 opacity-100'
           : 'pointer-events-none translate-y-3 opacity-0'

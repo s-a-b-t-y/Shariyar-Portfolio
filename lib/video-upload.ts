@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {
   EXAMPLE_SHOOT_SLUG,
@@ -9,6 +10,7 @@ import {
 } from './media/constants';
 import { isValidSlug, resolveInsideRoot } from './media/paths';
 import { loadShootConfigs, loadSiteConfig } from './media/config';
+import { formatPhotographyCaption } from './photography-projects';
 
 export const DEFAULT_UPLOAD_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MiB per HTTP request
 export const MAX_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MiB max per chunk
@@ -16,7 +18,7 @@ export const MAX_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MiB max per chunk
 const UUID_V4_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export type UploadTargetType = 'shoot' | 'showreel';
+export type UploadTargetType = 'shoot' | 'showreel' | 'photography';
 
 export interface ShootMetadataPayload {
   mode: 'create' | 'append';
@@ -26,6 +28,12 @@ export interface ShootMetadataPayload {
   role: string;
   description: string;
   published: boolean;
+}
+
+export interface PhotoMetadataPayload {
+  title: string;
+  series: string;
+  description: string;
 }
 
 export interface VideoUploadMeta {
@@ -43,6 +51,7 @@ export interface VideoUploadMeta {
   caption: string;
   altText: string;
   shootMetadata: ShootMetadataPayload | null;
+  photoMetadata?: PhotoMetadataPayload | null;
   createdAt: string;
 }
 
@@ -69,8 +78,29 @@ export function getMimeTypeForExt(ext: string): string {
   return MIME_BY_EXT[ext.toLowerCase()] ?? 'application/octet-stream';
 }
 
+function isDirectoryWritable(dirPath: string): boolean {
+  try {
+    fs.mkdirSync(dirPath, { recursive: true, mode: 0o755 });
+    fs.accessSync(dirPath, fs.constants.R_OK | fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveWritableDataDir(explicitDataDir?: string): string {
+  if (explicitDataDir) {
+    return path.resolve(explicitDataDir);
+  }
+  const primary = path.resolve(path.join(process.cwd(), '.data'));
+  if (isDirectoryWritable(primary)) {
+    return primary;
+  }
+  return path.resolve(path.join(os.tmpdir(), 'kts-portfolio-data'));
+}
+
 function getRoots(options?: UploadRootsOptions) {
-  const dataDir = path.resolve(options?.dataDir ?? path.join(process.cwd(), '.data'));
+  const dataDir = resolveWritableDataDir(options?.dataDir);
   const uploadsDir = path.resolve(dataDir, 'uploads');
   if (!uploadsDir.startsWith(dataDir + path.sep)) {
     throw new Error('Unsafe uploads root.');
@@ -141,13 +171,13 @@ export function hasValidVideoSignature(ext: string, head: Buffer): boolean {
 }
 
 export function hasValidImageSignature(ext: string, head: Buffer): boolean {
-  if (head.length < 12) return false;
   const lower = ext.toLowerCase();
   if (lower === '.jpg' || lower === '.jpeg') {
-    return head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+    return head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
   }
   if (lower === '.png') {
     return (
+      head.length >= 4 &&
       head[0] === 0x89 &&
       head[1] === 0x50 &&
       head[2] === 0x4e &&
@@ -156,12 +186,13 @@ export function hasValidImageSignature(ext: string, head: Buffer): boolean {
   }
   if (lower === '.webp') {
     return (
+      head.length >= 12 &&
       head.subarray(0, 4).toString('ascii') === 'RIFF' &&
       head.subarray(8, 12).toString('ascii') === 'WEBP'
     );
   }
   if (lower === '.avif') {
-    return head.subarray(4, 8).toString('ascii') === 'ftyp';
+    return head.length >= 12 && head.subarray(4, 8).toString('ascii') === 'ftyp';
   }
   return false;
 }
@@ -226,19 +257,37 @@ export function initVideoUploadSession(
       ? 'shoot'
       : input.targetType === 'showreel'
         ? 'showreel'
-        : null;
+        : input.targetType === 'photography'
+          ? 'photography'
+          : null;
 
   if (!targetType) {
-    return { ok: false, status: 400, error: 'Upload target must be "shoot" or "showreel".' };
+    return {
+      ok: false,
+      status: 400,
+      error: 'Upload target must be "shoot", "showreel", or "photography".',
+    };
   }
 
   const rawFilename = cleanText(input.filename, 240);
   if (!rawFilename) {
-    return { ok: false, status: 400, error: 'Video filename is required.' };
+    return {
+      ok: false,
+      status: 400,
+      error: targetType === 'photography' ? 'Image filename is required.' : 'Video filename is required.',
+    };
   }
 
   const rawExt = path.extname(rawFilename).toLowerCase();
-  if (!VIDEO_EXTENSIONS.has(rawExt)) {
+  if (targetType === 'photography') {
+    if (!IMAGE_EXTENSIONS.has(rawExt)) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Unsupported image format "${rawExt || '(none)'}". Allowed: .jpg, .jpeg, .png, .webp, .avif.`,
+      };
+    }
+  } else if (!VIDEO_EXTENSIONS.has(rawExt)) {
     return {
       ok: false,
       status: 400,
@@ -248,7 +297,11 @@ export function initVideoUploadSession(
 
   const totalBytes = Number(input.totalBytes);
   if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0) {
-    return { ok: false, status: 400, error: 'Video file cannot be empty.' };
+    return {
+      ok: false,
+      status: 400,
+      error: targetType === 'photography' ? 'Image file cannot be empty.' : 'Video file cannot be empty.',
+    };
   }
 
   const requestedChunkSize =
@@ -265,12 +318,35 @@ export function initVideoUploadSession(
     };
   }
 
-  const { filename: safeFilename, ext } = sanitizeMediaFilename(rawFilename, rawExt);
+  const { filename: safeFilename, ext } = sanitizeMediaFilename(
+    rawFilename,
+    targetType === 'photography' ? '.jpg' : rawExt,
+  );
   const caption = cleanText(input.caption, 400);
   const altText = cleanText(input.altText, 240);
 
   let resolvedSlug = '';
   let shootMetadata: ShootMetadataPayload | null = null;
+  let photoMetadata: PhotoMetadataPayload | null = null;
+
+  if (targetType === 'photography') {
+    const derivedTitle =
+      cleanText(input.title, 140) ||
+      altText ||
+      path
+        .basename(safeFilename, path.extname(safeFilename))
+        .replace(/[-_]+/g, ' ')
+        .replace(/\b\w/g, (ch) => ch.toUpperCase())
+        .trim() ||
+      'Untitled Frame';
+    const series = cleanText(input.category, 60) || 'On Set';
+    const description = cleanText(input.description, 320) || caption;
+    photoMetadata = {
+      title: derivedTitle,
+      series,
+      description,
+    };
+  }
 
   if (targetType === 'shoot') {
     const shootMode = input.shootMode === 'append' ? 'append' : 'create';
@@ -353,6 +429,7 @@ export function initVideoUploadSession(
     caption,
     altText,
     shootMetadata,
+    photoMetadata,
     createdAt: new Date().toISOString(),
   };
 
@@ -497,12 +574,64 @@ export async function finalizeVideoUpload(
     await fh.close();
   }
 
-  if (!hasValidVideoSignature(meta.ext, headerBuf)) {
+  const isValidSignature =
+    meta.targetType === 'photography'
+      ? hasValidImageSignature(meta.ext, headerBuf)
+      : hasValidVideoSignature(meta.ext, headerBuf);
+
+  if (!isValidSignature) {
     await fsp.rm(sessionDir, { recursive: true, force: true });
     return {
       ok: false,
       status: 400,
-      error: 'Uploaded file does not match a valid video container signature (.mp4, .mov, .m4v, .webm, .mkv).',
+      error:
+        meta.targetType === 'photography'
+          ? 'Uploaded file does not match a valid image signature (.jpg, .png, .webp, .avif).'
+          : 'Uploaded file does not match a valid video container signature (.mp4, .mov, .m4v, .webm, .mkv).',
+    };
+  }
+
+  if (meta.targetType === 'photography') {
+    const photographyDir = resolveInsideRoot(mediaRoot, 'photography');
+    fs.mkdirSync(photographyDir, { recursive: true });
+    const finalFilename = makeUniqueDestinationFilename(photographyDir, meta.safeFilename);
+    const destPath = resolveInsideRoot(mediaRoot, 'photography', finalFilename);
+    await moveFileAcrossDevices(partPath, destPath);
+
+    const siteJsonPath = path.join(contentRoot, 'site.json');
+    const existingSite = loadSiteConfig(siteJsonPath);
+    const rawSite = fs.existsSync(siteJsonPath)
+      ? (JSON.parse(fs.readFileSync(siteJsonPath, 'utf8')) as Record<string, unknown>)
+      : ({} as Record<string, unknown>);
+
+    const photoMeta = meta.photoMetadata ?? {
+      title: meta.altText || finalFilename,
+      series: 'On Set',
+      description: meta.caption,
+    };
+    const formattedCaption = formatPhotographyCaption(photoMeta.series, photoMeta.description);
+    const nextPhotography = [
+      {
+        file: finalFilename,
+        alt: photoMeta.title,
+        caption: formattedCaption,
+      },
+      ...existingSite.photography.filter(
+        (entry) => path.posix.basename(entry.file) !== finalFilename,
+      ),
+    ];
+    rawSite.photography = nextPhotography;
+    writeJsonAtomic(siteJsonPath, rawSite);
+
+    await fsp.rm(sessionDir, { recursive: true, force: true });
+
+    return {
+      ok: true,
+      targetType: 'photography',
+      slug: null,
+      filename: finalFilename,
+      publicPath: `/media/photography/${encodeURIComponent(finalFilename)}`,
+      sizeBytes: stat.size,
     };
   }
 

@@ -214,7 +214,7 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
                         type="button"
                         onClick={() => openShootDialog(shoot)}
                         aria-label={`Open shoot: ${shoot.title}`}
-                        className="btn-water btn-water--surface inline-flex min-h-[44px] shrink-0 items-center gap-2 border border-[var(--border-strong)] px-5 py-2.5 text-xs font-medium tracking-[0.16em] uppercase"
+                        className="btn-water btn-water--glass inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-medium tracking-[0.16em] uppercase backdrop-blur-xl backdrop-saturate-150"
                       >
                         <span>Watch &amp; Credits</span>
                         <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
@@ -346,7 +346,7 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
                 type="button"
                 onClick={closeShootDialog}
                 aria-label={`Close ${activeShoot.title}`}
-                className="btn-water btn-water--surface inline-flex h-11 w-11 shrink-0 items-center justify-center border border-[var(--border-strong)]"
+                className="btn-water btn-water--glass inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl backdrop-blur-xl backdrop-saturate-150"
               >
                 <X className="h-5 w-5" />
               </button>

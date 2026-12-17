@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { NextResponse } from 'next/server';
 
@@ -33,8 +34,25 @@ const globalForAdminAuth = globalThis as typeof globalThis & {
   __ktsAdminRateLimits?: Map<string, number[]>;
 };
 
+function isDirectoryWritable(dirPath: string): boolean {
+  try {
+    fs.mkdirSync(dirPath, { recursive: true, mode: 0o755 });
+    fs.accessSync(dirPath, fs.constants.R_OK | fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function getDataDir(options?: AdminAuthOptions): string {
-  return path.resolve(options?.dataDir ?? path.join(process.cwd(), '.data'));
+  if (options?.dataDir) {
+    return path.resolve(options.dataDir);
+  }
+  const primary = path.resolve(path.join(process.cwd(), '.data'));
+  if (isDirectoryWritable(primary)) {
+    return primary;
+  }
+  return path.resolve(path.join(os.tmpdir(), 'kts-portfolio-data'));
 }
 
 function getCredentialsFilePath(options?: AdminAuthOptions): string {
@@ -183,7 +201,7 @@ export function setupInitialAdminCredentials(
   }
 
   const dataDir = getDataDir(options);
-  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o755 });
   const credPath = getCredentialsFilePath(options);
 
   const record: StoredAdminCredentials = {

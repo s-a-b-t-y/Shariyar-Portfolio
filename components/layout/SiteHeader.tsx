@@ -115,7 +115,7 @@ export function SiteHeader({ siteName, logoPath }: SiteHeaderProps) {
           aria-expanded={menuOpen}
           aria-controls="mobile-navigation"
           aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-          className="btn-water btn-water--glass inline-flex h-11 w-11 shrink-0 items-center justify-center border border-[#B9BAC3]/20 md:hidden"
+          className="btn-water btn-water--glass inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl backdrop-blur-xl backdrop-saturate-150 md:hidden"
         >
           {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>

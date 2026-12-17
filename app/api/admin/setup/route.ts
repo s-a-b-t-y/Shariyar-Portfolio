@@ -24,15 +24,28 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: 'Invalid JSON body.' }, { status: 400 });
   }
 
-  const result = setupInitialAdminCredentials(body.username, body.password);
-  if (!result.ok) {
-    return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
-  }
+  try {
+    const result = setupInitialAdminCredentials(body.username, body.password);
+    if (!result.ok) {
+      return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
+    }
 
-  const token = issueAdminToken(result.username);
-  return NextResponse.json({
-    ok: true,
-    username: result.username,
-    token,
-  });
+    const token = issueAdminToken(result.username);
+    return NextResponse.json({
+      ok: true,
+      username: result.username,
+      token,
+    });
+  } catch (error) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          error instanceof Error
+            ? `Unable to initialize admin credentials: ${error.message}`
+            : 'Unable to initialize admin credentials.',
+      },
+      { status: 500 },
+    );
+  }
 }

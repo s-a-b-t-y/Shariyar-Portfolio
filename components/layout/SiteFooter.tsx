@@ -81,17 +81,6 @@ export function SiteFooter({ site }: SiteFooterProps) {
                 </Link>
               );
             })}
-            <Link
-              href="/admin"
-              aria-current={isActiveRoute('/admin') ? 'page' : undefined}
-              className={`whitespace-nowrap text-sm transition-colors ${
-                isActiveRoute('/admin')
-                  ? 'text-[var(--text-primary)] underline decoration-[var(--border-strong)] underline-offset-8'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Admin
-            </Link>
           </nav>
         </div>
 

@@ -15,7 +15,7 @@ export default function NotFound() {
         </p>
         <Link
           href="/"
-          className="btn-water mt-8 inline-flex min-h-[44px] items-center border border-[var(--border-strong)] px-5 py-2.5 text-xs font-medium tracking-wider uppercase"
+          className="btn-water btn-water--glass mt-8 inline-flex min-h-[44px] items-center rounded-xl px-5 py-2.5 text-xs font-medium tracking-wider uppercase backdrop-blur-xl backdrop-saturate-150"
         >
           <span>Back Home</span>
         </Link>

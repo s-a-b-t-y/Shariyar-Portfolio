@@ -9,7 +9,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const prefix = site.siteName || 'Portfolio';
   return {
     title: `Admin — ${prefix}`,
-    description: 'Protected studio admin panel for managing and uploading Shoot videos.',
+    description: 'Protected studio admin panel for uploading and managing Shoot videos and Photography.',
     robots: {
       index: false,
       follow: false,

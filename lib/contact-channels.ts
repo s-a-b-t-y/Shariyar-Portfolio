@@ -233,14 +233,30 @@ export function buildTelHref(phone: string): string | null {
   return `tel:${cleaned}`;
 }
 
-export function buildWhatsappUrl(raw: string): string | null {
+export function buildWhatsappUrl(raw: string, message?: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
+
+  let baseUrl: string | null = null;
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-    return trimmed;
+    baseUrl = trimmed;
+  } else {
+    const digits = trimmed.replace(/[^\d]/g, '');
+    baseUrl = digits ? `https://wa.me/${digits}` : null;
   }
-  const digits = trimmed.replace(/[^\d]/g, '');
-  return digits ? `https://wa.me/${digits}` : null;
+
+  if (!baseUrl) return null;
+
+  const cleanedMessage = message ? message.replace(/\0/g, '').trim().slice(0, 1800) : '';
+  if (!cleanedMessage) return baseUrl;
+
+  try {
+    const parsed = new URL(baseUrl);
+    parsed.searchParams.set('text', cleanedMessage);
+    return parsed.toString();
+  } catch {
+    return baseUrl;
+  }
 }
 
 export function formatSocialChannelDisplay(
@@ -280,7 +296,7 @@ export function mergeSiteContact(
       remoteSite.experience.length > 0 ? remoteSite.experience : initialSite.experience,
     collaborators:
       remoteSite.collaborators.length > 0 ? remoteSite.collaborators : initialSite.collaborators,
-    contactEmail: remoteSite.contactEmail || initialSite.contactEmail,
+    contactEmail: initialSite.contactEmail ? remoteSite.contactEmail || initialSite.contactEmail : '',
     contactPhone: remoteSite.contactPhone || initialSite.contactPhone,
     whatsapp: remoteSite.whatsapp || initialSite.whatsapp,
     representation: remoteSite.representation || initialSite.representation,

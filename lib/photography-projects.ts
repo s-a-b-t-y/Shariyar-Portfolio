@@ -60,6 +60,48 @@ export function resolvePhotographyFocalPosition(
   return '50% 46%';
 }
 
+export const PHOTOGRAPHY_SERIES_OPTIONS = [
+  'Portrait',
+  'On Set',
+  'Location',
+  'Still Life',
+  'Post-Production',
+] as const;
+
+export type PhotographySeriesLabel = (typeof PHOTOGRAPHY_SERIES_OPTIONS)[number];
+
+const KNOWN_SERIES_LOOKUP = new Map<string, PhotographySeriesLabel>(
+  PHOTOGRAPHY_SERIES_OPTIONS.map((label) => [label.toLowerCase(), label]),
+);
+
+export function formatPhotographyCaption(series: string, description: string): string {
+  const cleanSeries = series.trim() || 'On Set';
+  const cleanDescription = description.trim();
+  return cleanDescription ? `${cleanSeries} · ${cleanDescription}` : cleanSeries;
+}
+
+export function splitPhotographyCaption(caption: string): {
+  series: string;
+  description: string;
+} {
+  const rawCaption = caption.trim();
+  if (!rawCaption) {
+    return { series: 'On Set', description: '' };
+  }
+  const separatorIdx = rawCaption.indexOf('·');
+  if (separatorIdx !== -1) {
+    return {
+      series: rawCaption.slice(0, separatorIdx).trim() || 'On Set',
+      description: rawCaption.slice(separatorIdx + 1).trim(),
+    };
+  }
+  const matchedSeries = KNOWN_SERIES_LOOKUP.get(rawCaption.toLowerCase());
+  if (matchedSeries) {
+    return { series: matchedSeries, description: '' };
+  }
+  return { series: 'Selected Frame', description: rawCaption };
+}
+
 export function parsePhotographyProject(item: MediaItem): ParsedPhotographyProject {
   const title = item.altText.trim() || formatFilenameFallbackTitle(item.filename) || 'Untitled Frame';
   const rawCaption = item.caption.trim();
@@ -74,6 +116,19 @@ export function parsePhotographyProject(item: MediaItem): ParsedPhotographyProje
       title,
       seriesLabel,
       description,
+      filterKey,
+      objectPosition: resolvePhotographyFocalPosition(item, filterKey),
+    };
+  }
+
+  const knownSeries = KNOWN_SERIES_LOOKUP.get(rawCaption.toLowerCase());
+  if (knownSeries) {
+    const filterKey = classifySeriesKey(knownSeries);
+    return {
+      item,
+      title,
+      seriesLabel: knownSeries,
+      description: '',
       filterKey,
       objectPosition: resolvePhotographyFocalPosition(item, filterKey),
     };

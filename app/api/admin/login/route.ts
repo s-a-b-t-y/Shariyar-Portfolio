@@ -24,15 +24,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: 'Invalid JSON body.' }, { status: 400 });
   }
 
-  const verified = verifyAdminCredentials(body.username, body.password);
-  if (!verified.ok) {
-    return NextResponse.json({ ok: false, error: verified.error }, { status: verified.status });
-  }
+  try {
+    const verified = verifyAdminCredentials(body.username, body.password);
+    if (!verified.ok) {
+      return NextResponse.json({ ok: false, error: verified.error }, { status: verified.status });
+    }
 
-  const token = issueAdminToken(verified.username);
-  return NextResponse.json({
-    ok: true,
-    username: verified.username,
-    token,
-  });
+    const token = issueAdminToken(verified.username);
+    return NextResponse.json({
+      ok: true,
+      username: verified.username,
+      token,
+    });
+  } catch (error) {
+    console.error('Admin login error:', error);
+    return NextResponse.json(
+      { ok: false, error: 'Unable to sign in right now. Please try again.' },
+      { status: 500 },
+    );
+  }
 }

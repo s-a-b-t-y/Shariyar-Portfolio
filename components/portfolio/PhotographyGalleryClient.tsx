@@ -11,6 +11,7 @@ import {
   parsePhotographyProject,
   type PhotographyFilterKey,
 } from '@/lib/photography-projects';
+import { toStreamableMediaSrc } from '@/lib/media/media-url';
 
 interface PhotographyGalleryClientProps {
   initialPhotos: MediaItem[];
@@ -123,40 +124,44 @@ export function PhotographyGalleryClient({
           </div>
 
           {photos.length > 0 ? (
-            <div
-              role="group"
-              aria-label="Filter photography projects"
-              className="mt-8 flex flex-wrap items-center gap-2.5"
-            >
-              {FILTER_TABS.map((tab) => {
-                const count =
-                  tab.key === 'all'
-                    ? parsedProjects.length
-                    : filterPhotographyProjects(parsedProjects, tab.key).length;
-                if (tab.key !== 'all' && count === 0) return null;
-                const isActive = activeFilter === tab.key;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => {
-                      setActiveFilter(tab.key);
-                      setActiveIndex(null);
-                    }}
-                    className={`btn-water inline-flex min-h-[40px] shrink-0 items-center gap-2 border px-4 py-2 text-xs font-medium tracking-[0.14em] whitespace-nowrap uppercase ${
-                      isActive
-                        ? 'btn-water--solid'
-                        : 'btn-water--muted'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span className="font-mono text-[11px] opacity-75 tabular-nums">
-                      {String(count).padStart(2, '0')}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="mt-8">
+              <div
+                role="group"
+                aria-label="Filter photography projects"
+                className="filter-dock inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl p-1.5 backdrop-blur-xl backdrop-saturate-150"
+              >
+                {FILTER_TABS.map((tab) => {
+                  const count =
+                    tab.key === 'all'
+                      ? parsedProjects.length
+                      : filterPhotographyProjects(parsedProjects, tab.key).length;
+                  if (tab.key !== 'all' && count === 0) return null;
+                  const isActive = activeFilter === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        setActiveFilter(tab.key);
+                        setActiveIndex(null);
+                      }}
+                      className={`btn-water filter-tab inline-flex min-h-[40px] shrink-0 cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium tracking-[0.12em] whitespace-nowrap uppercase ${
+                        isActive ? 'filter-tab--active' : 'filter-tab--idle'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`font-mono text-[11px] tabular-nums transition-opacity ${
+                          isActive ? 'opacity-70' : 'opacity-55'
+                        }`}
+                      >
+                        {String(count).padStart(2, '0')}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : null}
         </header>
@@ -185,7 +190,7 @@ export function PhotographyGalleryClient({
                     <span className="glass-photo-card-shell flex h-full w-full flex-col">
                       <span className="relative block aspect-[4/3] w-full shrink-0 overflow-hidden border-b border-[var(--border-hairline)] bg-[#101114]">
                         <img
-                          src={entry.item.publicPath}
+                          src={toStreamableMediaSrc(entry.item.publicPath)}
                           alt={entry.title}
                           loading={index < 3 ? 'eager' : 'lazy'}
                           decoding="async"
@@ -266,7 +271,7 @@ export function PhotographyGalleryClient({
               type="button"
               onClick={closeViewer}
               aria-label="Close photo viewer"
-              className="btn-water btn-water--surface inline-flex h-11 w-11 shrink-0 items-center justify-center border border-[var(--border-strong)]"
+              className="btn-water btn-water--glass inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl backdrop-blur-xl backdrop-saturate-150"
             >
               <X className="h-5 w-5" />
             </button>
@@ -278,7 +283,7 @@ export function PhotographyGalleryClient({
                 type="button"
                 onClick={showPrev}
                 aria-label="Previous photo"
-                className="btn-water btn-water--surface inline-flex h-11 w-11 shrink-0 items-center justify-center border border-[var(--border-strong)]"
+                className="btn-water btn-water--glass inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl backdrop-blur-xl backdrop-saturate-150"
               >
                 <ChevronLeft className="h-5 w-5" />
               </button>
@@ -286,7 +291,7 @@ export function PhotographyGalleryClient({
 
             <div className="flex max-h-full max-w-full flex-col items-center justify-center overflow-hidden">
               <img
-                src={activeEntry.item.publicPath}
+                src={toStreamableMediaSrc(activeEntry.item.publicPath)}
                 alt={activeEntry.title}
                 decoding="async"
                 referrerPolicy="no-referrer"
@@ -299,7 +304,7 @@ export function PhotographyGalleryClient({
                 type="button"
                 onClick={showNext}
                 aria-label="Next photo"
-                className="btn-water btn-water--surface inline-flex h-11 w-11 shrink-0 items-center justify-center border border-[var(--border-strong)]"
+                className="btn-water btn-water--glass inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl backdrop-blur-xl backdrop-saturate-150"
               >
                 <ChevronRight className="h-5 w-5" />
               </button>

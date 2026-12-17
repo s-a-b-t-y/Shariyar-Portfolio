@@ -2,17 +2,16 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, Mail, Play } from 'lucide-react';
+import { ArrowUpRight, ExternalLink, MessageCircle, Play } from 'lucide-react';
 import type { MediaItem, PortfolioCatalogData, ShootItem } from '@/lib/portfolio-types';
 import { useFirebasePortfolio } from '@/components/firebase/FirebaseProvider';
-import { mergeSiteContact } from '@/lib/contact-channels';
+import { buildWhatsappUrl, mergeSiteContact } from '@/lib/contact-channels';
 import {
   hasSeenHeroRevealSession,
   hasSeenIntroSession,
   markHeroRevealSessionSeen,
   splitHeroDisplayName,
 } from '@/lib/intro-loader';
-import { DirectMailModal } from '@/components/portfolio/DirectMailModal';
 import { CinematicReveal } from '@/components/ui/CinematicReveal';
 import { ParallaxFrame } from '@/components/ui/ParallaxFrame';
 import { mergeShootLists, toStreamableMediaSrc } from '@/lib/media/media-url';
@@ -123,7 +122,6 @@ function buildSelectedSpreads(shoots: ShootItem[], photography: MediaItem[]): Sp
 
 export function HomeClient({ initialCatalog }: HomeClientProps) {
   const { remotePortfolio } = useFirebasePortfolio();
-  const [mailModalOpen, setMailModalOpen] = useState(false);
   const [heroBgFallbackIndex, setHeroBgFallbackIndex] = useState(0);
   const [heroRevealClass, setHeroRevealClass] = useState<'none' | 'animate'>('none');
 
@@ -160,6 +158,8 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
   }, []);
 
   const site = mergeSiteContact(initialCatalog.site, remotePortfolio?.site);
+  const whatsappDisplay = site.whatsapp || site.contactPhone || '+880 1850-832550';
+  const whatsappHref = buildWhatsappUrl(whatsappDisplay);
   const shoots = mergeShootLists(initialCatalog.shoots, remotePortfolio?.shoots);
   const photography =
     remotePortfolio && remotePortfolio.photography.length > 0
@@ -278,7 +278,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
               <div className="mt-10 flex w-full flex-col items-center justify-center gap-3.5 sm:w-auto sm:flex-row sm:gap-4">
                 <Link
                   href="/shoot"
-                  className="btn-water btn-water--solid group inline-flex min-h-[48px] w-full max-w-[260px] items-center justify-center gap-2.5 px-8 py-3.5 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap sm:w-auto"
+                  className="btn-water btn-water--solid group inline-flex min-h-[48px] w-full max-w-[260px] items-center justify-center gap-2.5 rounded-xl px-8 py-3.5 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap backdrop-blur-xl backdrop-saturate-150 sm:w-auto"
                 >
                   <span>View Shoot</span>
                   <ArrowUpRight
@@ -288,7 +288,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                 </Link>
                 <Link
                   href="/photography"
-                  className="btn-water btn-water--glass inline-flex min-h-[48px] w-full max-w-[260px] items-center justify-center gap-2.5 border px-8 py-3.5 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap sm:w-auto"
+                  className="btn-water btn-water--glass inline-flex min-h-[48px] w-full max-w-[260px] items-center justify-center gap-2.5 rounded-xl px-8 py-3.5 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap backdrop-blur-xl backdrop-saturate-150 sm:w-auto"
                 >
                   <span>View Photography</span>
                 </Link>
@@ -353,7 +353,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
               <div className="flex w-full shrink-0 flex-wrap items-center gap-3 sm:gap-4 lg:w-auto lg:flex-nowrap lg:justify-end">
                 <Link
                   href="/shoot"
-                  className="btn-water btn-water--solid group inline-flex min-h-[46px] items-center justify-center gap-2.5 px-6 py-3 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap sm:min-h-[48px] sm:px-8 sm:py-3.5"
+                  className="btn-water btn-water--solid group inline-flex min-h-[46px] min-w-[216px] items-center justify-center gap-2.5 rounded-xl px-6 py-3 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap backdrop-blur-xl backdrop-saturate-150 sm:min-h-[48px] sm:min-w-0 sm:px-8 sm:py-3.5"
                 >
                   <span>View Shoot</span>
                   <ArrowUpRight
@@ -363,7 +363,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                 </Link>
                 <Link
                   href="/photography"
-                  className="btn-water btn-water--glass inline-flex min-h-[46px] items-center justify-center gap-2.5 border px-6 py-3 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap sm:min-h-[48px] sm:px-8 sm:py-3.5"
+                  className="btn-water btn-water--glass inline-flex min-h-[46px] min-w-[216px] items-center justify-center gap-2.5 rounded-xl px-6 py-3 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap backdrop-blur-xl backdrop-saturate-150 sm:min-h-[48px] sm:min-w-0 sm:px-8 sm:py-3.5"
                 >
                   <span>View Photography</span>
                 </Link>
@@ -669,7 +669,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                           ) : (
                             <ParallaxFrame amplitudePx={14}>
                               <img
-                                src={spread.media.src}
+                                src={toStreamableMediaSrc(spread.media.src)}
                                 alt={spread.media.alt}
                                 loading={index === 0 ? 'eager' : 'lazy'}
                                 decoding="async"
@@ -748,7 +748,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                             ) : (
                               <ParallaxFrame amplitudePx={14}>
                                 <img
-                                  src={spread.media.src}
+                                  src={toStreamableMediaSrc(spread.media.src)}
                                   alt={spread.media.alt}
                                   loading="lazy"
                                   decoding="async"
@@ -766,7 +766,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                                 className="border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
                               >
                                 <img
-                                  src={spread.companion.src}
+                                  src={toStreamableMediaSrc(spread.companion.src)}
                                   alt={spread.companion.alt}
                                   loading="lazy"
                                   referrerPolicy="no-referrer"
@@ -818,7 +818,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                           className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] lg:col-span-5"
                         >
                           <img
-                            src={spread.media.src}
+                            src={toStreamableMediaSrc(spread.media.src)}
                             alt={spread.media.alt}
                             loading="lazy"
                             decoding="async"
@@ -834,7 +834,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                               className="border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
                             >
                               <img
-                                src={spread.companion.src}
+                                src={toStreamableMediaSrc(spread.companion.src)}
                                 alt={spread.companion.alt}
                                 loading="lazy"
                                 referrerPolicy="no-referrer"
@@ -955,35 +955,28 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
             <div className="mt-9 flex flex-wrap items-center justify-center gap-4">
               <Link
                 href="/contact-info"
-                className="btn-water btn-water--solid inline-flex min-h-[44px] items-center gap-2.5 px-7 py-3 text-xs font-semibold tracking-[0.16em] uppercase"
+                className="btn-water btn-water--solid inline-flex min-h-[46px] items-center gap-2.5 rounded-xl px-7 py-3 text-xs font-semibold tracking-[0.16em] uppercase backdrop-blur-xl backdrop-saturate-150"
               >
                 <span>Contact Info</span>
                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
               </Link>
-              {site.contactEmail ? (
-                <button
-                  type="button"
-                  onClick={() => setMailModalOpen(true)}
-                  aria-label={`Write and send mail to ${site.contactEmail}`}
-                  className="btn-water inline-flex min-h-[44px] cursor-pointer items-center gap-2.5 border border-[var(--border-strong)] bg-transparent px-7 py-3 text-xs font-medium tracking-[0.16em] uppercase"
+              {whatsappHref ? (
+                <a
+                  href={whatsappHref}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  aria-label={`Open WhatsApp chat with ${whatsappDisplay} (opens in a new tab)`}
+                  className="btn-water btn-whatsapp btn-clicky inline-flex min-h-[46px] items-center gap-2.5 rounded-xl px-7 py-3 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap backdrop-blur-xl backdrop-saturate-150"
                 >
-                  <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{site.contactEmail}</span>
-                </button>
+                  <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>WhatsApp</span>
+                  <ExternalLink className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
+                </a>
               ) : null}
             </div>
           </CinematicReveal>
         </div>
       </section>
-
-      {site.contactEmail ? (
-        <DirectMailModal
-          open={mailModalOpen}
-          recipientEmail={site.contactEmail}
-          recipientName={brandName}
-          onClose={() => setMailModalOpen(false)}
-        />
-      ) : null}
     </>
   );
 }

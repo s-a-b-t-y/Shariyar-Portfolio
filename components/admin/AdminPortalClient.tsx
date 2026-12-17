@@ -10,6 +10,7 @@ import {
 import Link from 'next/link';
 import {
   ArrowUpRight,
+  Camera,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -23,6 +24,10 @@ import {
   X,
 } from 'lucide-react';
 import { formatByteSize, toStreamableMediaSrc } from '@/lib/media/media-url';
+import {
+  AdminPhotographyPanel,
+  type AdminPhotographyItem,
+} from './AdminPhotographyPanel';
 
 type AuthViewState = 'loading' | 'unclaimed' | 'unauthenticated' | 'authenticated';
 
@@ -81,9 +86,12 @@ export function AdminPortalClient() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Inventory state
+  const [studioTab, setStudioTab] = useState<'shoot' | 'photography'>('shoot');
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [showreel, setShowreel] = useState<AdminShowreelItem | null>(null);
   const [shoots, setShoots] = useState<AdminShootItem[]>([]);
+  const [photosLoading, setPhotosLoading] = useState(false);
+  const [photos, setPhotos] = useState<AdminPhotographyItem[]>([]);
 
   // Upload form state
   const [targetType, setTargetType] = useState<'shoot' | 'showreel'>('shoot');
@@ -142,6 +150,35 @@ export function AdminPortalClient() {
     } catch {
       setAuthState('unauthenticated');
       setAuthError('Unable to verify admin session status.');
+    }
+  }, []);
+
+  const loadPhotographyInventory = useCallback(async (token: string) => {
+    setPhotosLoading(true);
+    try {
+      const res = await fetch('/api/admin/photography', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        setAuthToken(null);
+        setAuthState('unauthenticated');
+        return;
+      }
+      const data = (await res.json()) as {
+        ok?: boolean;
+        photos?: AdminPhotographyItem[];
+      };
+      if (res.ok && data.ok && Array.isArray(data.photos)) {
+        setPhotos(data.photos);
+      }
+    } catch {
+      // Errors surfaced inline within active tab actions
+    } finally {
+      setPhotosLoading(false);
     }
   }, []);
 
@@ -250,6 +287,24 @@ export function AdminPortalClient() {
         if (!active) return;
         setActionError('Network error while loading shoots.');
       });
+
+    fetch('/api/admin/photography', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${authToken}` },
+      cache: 'no-store',
+    })
+      .then(async (res) => {
+        if (!active || !res.ok) return;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          photos?: AdminPhotographyItem[];
+        };
+        if (active && data.ok && Array.isArray(data.photos)) {
+          setPhotos(data.photos);
+        }
+      })
+      .catch(() => undefined);
+
     return () => {
       active = false;
     };
@@ -274,14 +329,25 @@ export function AdminPortalClient() {
           password: formPassword,
         }),
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         ok?: boolean;
         token?: string;
         username?: string;
         error?: string;
-      };
+      } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok || !data.ok || !data.token || !data.username) {
-        setAuthError(data.error || 'Could not create admin credentials.');
+        setAuthError(
+          data.error ||
+            (res.status >= 500
+              ? `Server error (${res.status}) while creating admin account. Please refresh and try again.`
+              : 'Could not create admin credentials.'),
+        );
         if (res.status === 409) {
           await loadSessionStatus();
         }
@@ -293,7 +359,7 @@ export function AdminPortalClient() {
       setFormPassword('');
       setFormConfirmPassword('');
     } catch {
-      setAuthError('Network error while creating admin account.');
+      setAuthError('Could not reach the server to create your admin account. Please refresh and try again.');
     } finally {
       setAuthBusy(false);
     }
@@ -312,14 +378,25 @@ export function AdminPortalClient() {
           password: formPassword,
         }),
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         ok?: boolean;
         token?: string;
         username?: string;
         error?: string;
-      };
+      } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok || !data.ok || !data.token || !data.username) {
-        setAuthError(data.error || 'Invalid username or password.');
+        setAuthError(
+          data.error ||
+            (res.status >= 500
+              ? `Server error (${res.status}) while signing in.`
+              : 'Invalid username or password.'),
+        );
         return;
       }
       setAuthToken(data.token);
@@ -327,7 +404,7 @@ export function AdminPortalClient() {
       setAuthState('authenticated');
       setFormPassword('');
     } catch {
-      setAuthError('Network error while signing in.');
+      setAuthError('Could not reach the server while signing in. Please try again.');
     } finally {
       setAuthBusy(false);
     }
@@ -338,6 +415,7 @@ export function AdminPortalClient() {
     setAuthToken(null);
     setAdminUsername('');
     setShoots([]);
+    setPhotos([]);
     setShowreel(null);
     setAuthState('unauthenticated');
     setUploadSuccess(null);
@@ -680,9 +758,9 @@ export function AdminPortalClient() {
   return (
     <section className="bg-[var(--bg-canvas)]">
       <div className="mx-auto max-w-[1360px] px-6 py-14 md:px-10 lg:py-20">
-        <header className="mb-12 border-b border-[var(--border-hairline)] pb-8">
+        <header className="mb-10 border-b border-[var(--border-hairline)] pb-8">
           <p className="text-xs font-medium tracking-[0.22em] text-[var(--text-secondary)] uppercase">
-            Shoot Video Studio
+            Shoot &amp; Photography Studio
           </p>
           <div className="mt-4 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <h1 className="font-[family-name:var(--font-display)] text-4xl font-bold tracking-tight text-[var(--text-primary)] uppercase sm:text-5xl">
@@ -691,20 +769,27 @@ export function AdminPortalClient() {
 
             {authState === 'authenticated' ? (
               <div className="flex flex-wrap items-center gap-3">
-                <span className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 font-mono text-xs text-[var(--text-secondary)]">
+                <span className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 font-mono text-xs text-[var(--text-secondary)]">
                   Signed in: <strong className="text-[var(--text-primary)]">{adminUsername}</strong>
                 </span>
                 <Link
                   href="/shoot"
-                  className="btn-water btn-water--surface inline-flex min-h-[42px] items-center gap-2 border border-[var(--border-strong)] px-4 py-2 text-xs font-medium tracking-[0.14em] uppercase"
+                  className="btn-water btn-water--glass inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium tracking-[0.14em] uppercase backdrop-blur-xl backdrop-saturate-150"
                 >
                   <span>View Shoot Page</span>
+                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+                <Link
+                  href="/photography"
+                  className="btn-water btn-water--glass inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium tracking-[0.14em] uppercase backdrop-blur-xl backdrop-saturate-150"
+                >
+                  <span>View Photography</span>
                   <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="btn-water btn-water--muted inline-flex min-h-[42px] items-center gap-2 border px-4 py-2 text-xs font-medium tracking-[0.14em] uppercase"
+                  className="btn-water btn-water--muted inline-flex min-h-[42px] items-center gap-2 rounded-xl border px-4 py-2 text-xs font-medium tracking-[0.14em] uppercase backdrop-blur-md"
                 >
                   <LogOut className="h-4 w-4" aria-hidden="true" />
                   <span>Sign Out</span>
@@ -725,7 +810,7 @@ export function AdminPortalClient() {
         {authState === 'unclaimed' ? (
           <div className="surface-panel-matte mx-auto max-w-lg p-8 md:p-10">
             <div className="flex items-center gap-3">
-              <span className="inline-flex h-10 w-10 items-center justify-center border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--text-primary)]">
                 <UserPlus className="h-5 w-5" aria-hidden="true" />
               </span>
               <div>
@@ -739,7 +824,7 @@ export function AdminPortalClient() {
             </div>
 
             <p className="mt-4 text-sm leading-relaxed text-[var(--text-secondary)]">
-              Create your administrator login to unlock Shoot video uploads. Credentials are hashed on the server immediately and required on every future visit.
+              Create your administrator login to unlock Shoot video and Photography uploads. Credentials are hashed on the server immediately and required on every future visit.
             </p>
 
             <form onSubmit={handleSetupSubmit} className="mt-6 space-y-5">
@@ -831,7 +916,7 @@ export function AdminPortalClient() {
               <button
                 type="submit"
                 disabled={authBusy}
-                className="btn-water btn-water--solid inline-flex min-h-[48px] w-full items-center justify-center gap-2 px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase disabled:cursor-not-allowed disabled:opacity-60"
+                className="btn-water btn-water--solid inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase backdrop-blur-xl backdrop-saturate-150 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span>{authBusy ? 'Creating Account...' : 'Create Admin Account'}</span>
               </button>
@@ -918,7 +1003,7 @@ export function AdminPortalClient() {
               <button
                 type="submit"
                 disabled={authBusy}
-                className="btn-water btn-water--solid inline-flex min-h-[48px] w-full items-center justify-center gap-2 px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase disabled:cursor-not-allowed disabled:opacity-60"
+                className="btn-water btn-water--solid inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase backdrop-blur-xl backdrop-saturate-150 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <span>{authBusy ? 'Signing In...' : 'Sign In'}</span>
               </button>
@@ -927,6 +1012,59 @@ export function AdminPortalClient() {
         ) : null}
 
         {authState === 'authenticated' ? (
+          <div className="space-y-8">
+            {/* Studio Destination Switcher: Shoot Videos vs Photography */}
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div
+                role="tablist"
+                aria-label="Studio upload sections"
+                className="filter-dock inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl p-1.5 backdrop-blur-xl backdrop-saturate-150"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={studioTab === 'shoot'}
+                  onClick={() => setStudioTab('shoot')}
+                  className={`btn-water filter-tab inline-flex min-h-[42px] shrink-0 cursor-pointer items-center gap-2 rounded-xl px-5 py-2 text-xs font-medium tracking-[0.12em] whitespace-nowrap uppercase ${
+                    studioTab === 'shoot' ? 'filter-tab--active' : 'filter-tab--idle'
+                  }`}
+                >
+                  <Film className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Shoot Videos</span>
+                  <span className="font-mono text-[11px] tabular-nums opacity-70">
+                    {String(shoots.length).padStart(2, '0')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={studioTab === 'photography'}
+                  onClick={() => setStudioTab('photography')}
+                  className={`btn-water filter-tab inline-flex min-h-[42px] shrink-0 cursor-pointer items-center gap-2 rounded-xl px-5 py-2 text-xs font-medium tracking-[0.12em] whitespace-nowrap uppercase ${
+                    studioTab === 'photography' ? 'filter-tab--active' : 'filter-tab--idle'
+                  }`}
+                >
+                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Photography</span>
+                  <span className="font-mono text-[11px] tabular-nums opacity-70">
+                    {String(photos.length).padStart(2, '0')}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {studioTab === 'photography' && authToken ? (
+              <AdminPhotographyPanel
+                authToken={authToken}
+                photos={photos}
+                loading={photosLoading}
+                onUnauthorized={() => {
+                  setAuthToken(null);
+                  setAuthState('unauthenticated');
+                }}
+                onReloadPhotos={() => loadPhotographyInventory(authToken)}
+              />
+            ) : (
           <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
             {/* Left Column: Chunked Unlimited-Size Video Uploader */}
             <div className="lg:col-span-6">
@@ -1282,7 +1420,7 @@ export function AdminPortalClient() {
                   <button
                     type="submit"
                     disabled={Boolean(uploadProgress)}
-                    className="btn-water btn-water--solid inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase disabled:cursor-not-allowed disabled:opacity-60"
+                    className="btn-water btn-water--solid inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase backdrop-blur-xl backdrop-saturate-150 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     <Upload className="h-4 w-4" aria-hidden="true" />
                     <span>
@@ -1535,6 +1673,8 @@ export function AdminPortalClient() {
                 </div>
               </div>
             </div>
+          </div>
+            )}
           </div>
         ) : null}
       </div>

@@ -238,8 +238,9 @@ test('getSiteSettings reads content/site.json and tracked brand logo/favicon wit
   const photos = getAvailablePhotography();
 
   assert.equal(settings.siteName, 'KHONDOKAR THANVIR SHARIA');
-  assert.equal(settings.contactEmail, 'thanvirsharia494@gmail.com');
+  assert.equal(settings.contactEmail, '');
   assert.equal(settings.contactPhone, '+880 1850-832550');
+  assert.equal(settings.whatsapp, '+880 1850-832550');
   assert.ok(settings.logoPath?.endsWith('kts-logo.png'));
   assert.ok(settings.faviconPath?.endsWith('kts-favicon.png'));
   assert.ok(settings.portraitMedia?.publicPath.endsWith('portrait.png'));

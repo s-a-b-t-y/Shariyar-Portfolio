@@ -142,8 +142,12 @@ test('buildTelHref preserves international prefix and strips spaces and hyphens'
   assert.equal(buildTelHref('  '), null);
 });
 
-test('buildWhatsappUrl formats raw phone numbers and preserves explicit URLs', () => {
+test('buildWhatsappUrl formats raw phone numbers, preserves URLs, and encodes optional messages', () => {
   assert.equal(buildWhatsappUrl('+880 1850-832550'), 'https://wa.me/8801850832550');
+  assert.equal(
+    buildWhatsappUrl('+880 1850-832550', 'Hi Thanvir, shoot inquiry'),
+    'https://wa.me/8801850832550?text=Hi+Thanvir%2C+shoot+inquiry',
+  );
   assert.equal(
     buildWhatsappUrl('https://wa.me/8801850832550'),
     'https://wa.me/8801850832550',
@@ -165,18 +169,25 @@ test('formatSocialChannelDisplay shows owner display name for Facebook and clean
   );
 });
 
-test('mergeSiteContact preserves configured contact email, phone, and active socials when remote snapshot has blanks', () => {
-  const remoteWithEmptyContact: SiteSettingsView = {
+test('mergeSiteContact preserves configured contact phone, whatsapp, and active socials when remote snapshot has blanks', () => {
+  const localSite: SiteSettingsView = {
     ...baseSite,
     contactEmail: '',
+    whatsapp: '+880 1850-832550',
+  };
+  const remoteWithEmptyContact: SiteSettingsView = {
+    ...baseSite,
+    contactEmail: 'legacy@example.com',
     contactPhone: '',
+    whatsapp: '',
     socialLinks: [{ label: 'Vimeo', url: '' }],
     bio: 'Updated bio from remote',
   };
 
-  const merged = mergeSiteContact(baseSite, remoteWithEmptyContact);
-  assert.equal(merged.contactEmail, 'thanvirsharia494@gmail.com');
+  const merged = mergeSiteContact(localSite, remoteWithEmptyContact);
+  assert.equal(merged.contactEmail, '');
   assert.equal(merged.contactPhone, '+880 1850-832550');
+  assert.equal(merged.whatsapp, '+880 1850-832550');
   assert.equal(merged.socialLinks.length, 1);
   assert.equal(merged.socialLinks[0]?.label, 'Facebook');
   assert.equal(merged.bio, 'Updated bio from remote');

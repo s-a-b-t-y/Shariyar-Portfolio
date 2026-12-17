@@ -1,33 +1,22 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Briefcase,
   Check,
-  CheckCircle2,
   Copy,
   ExternalLink,
-  Loader2,
-  Mail,
   MapPin,
-  MessageCircle,
-  MessageSquare,
   Phone,
-  Send,
-  Tag,
 } from 'lucide-react';
 import type { SiteSettingsView } from '@/lib/portfolio-types';
 import {
-  buildMailtoHref,
   buildTelHref,
   buildWhatsappUrl,
   formatSocialChannelDisplay,
   mergeSiteContact,
-  validateContactFormPayload,
-  type ContactFormDraft,
 } from '@/lib/contact-channels';
-import { submitVisitorInquiryToFirestore } from '@/lib/firebase/inquiries';
 import { useFirebasePortfolio } from '@/components/firebase/FirebaseProvider';
 import { CinematicReveal } from '@/components/ui/CinematicReveal';
 
@@ -35,14 +24,9 @@ interface ContactInfoClientProps {
   initialSite: SiteSettingsView;
 }
 
-type CopiedField = 'email' | 'phone' | null;
-type FormFieldErrors = Partial<Record<keyof ContactFormDraft, string>>;
+type CopiedField = 'whatsapp' | 'phone' | null;
 
-const EMPTY_FORM: ContactFormDraft = {
-  email: '',
-  subject: '',
-  message: '',
-};
+const FALLBACK_WHATSAPP_NUMBER = '+880 1850-832550';
 
 function FacebookBrandIcon({ className }: { className?: string }) {
   return (
@@ -61,19 +45,30 @@ function FacebookBrandIcon({ className }: { className?: string }) {
   );
 }
 
+function WhatsAppBrandIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.85"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+    </svg>
+  );
+}
+
 export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
   const { remotePortfolio } = useFirebasePortfolio();
   const site = mergeSiteContact(initialSite, remotePortfolio?.site);
 
   const [copiedField, setCopiedField] = useState<CopiedField>(null);
-  const [formState, setFormState] = useState<ContactFormDraft>(EMPTY_FORM);
-  const [fieldErrors, setFieldErrors] = useState<FormFieldErrors>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [sentConfirmation, setSentConfirmation] = useState(false);
 
   const copyTimerRef = useRef<number | null>(null);
-  const emailInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -125,77 +120,13 @@ export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
     }
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (submitting) return;
-
-    setFieldErrors({});
-    setFormError(null);
-    setSentConfirmation(false);
-
-    const validation = validateContactFormPayload(formState);
-    if (!validation.ok) {
-      setFieldErrors(validation.fieldErrors);
-      setFormError(validation.error);
-      return;
-    }
-
-    setSubmitting(true);
-
-    try {
-      const response = await fetch('/api/contact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(validation.data),
-      });
-
-      const payload = (await response.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-        fieldErrors?: FormFieldErrors;
-      };
-
-      if (!response.ok || !payload.ok) {
-        setFieldErrors(payload.fieldErrors ?? {});
-        setFormError(
-          payload.error || 'Could not send your message right now. Please try again.',
-        );
-        return;
-      }
-
-      setSentConfirmation(true);
-      setFormState(EMPTY_FORM);
-
-      if (site.contactEmail) {
-        const localPart = (validation.data.email.split('@')[0] || 'Visitor').slice(0, 100);
-        const senderName = localPart.length >= 2 ? localPart : `${localPart}_visitor`;
-        void submitVisitorInquiryToFirestore(
-          {
-            senderName,
-            senderEmail: validation.data.email,
-            subject: validation.data.subject,
-            message: validation.data.message,
-          },
-          site.contactEmail,
-        ).catch(() => {
-          // Best-effort secondary Firestore inquiry log; email delivery already succeeded.
-        });
-      }
-    } catch {
-      setFormError('Network error while sending your message. Please try again.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const emailHref = buildMailtoHref(site.contactEmail);
+  const whatsappDisplay = site.whatsapp || site.contactPhone || FALLBACK_WHATSAPP_NUMBER;
+  const whatsappHref = buildWhatsappUrl(whatsappDisplay);
   const phoneHref = buildTelHref(site.contactPhone);
-  const whatsappUrl = buildWhatsappUrl(site.whatsapp);
   const activeSocials = site.socialLinks.filter((s) => s.url.trim().length > 0);
   const hasAnyChannel =
-    Boolean(emailHref) ||
+    Boolean(whatsappHref) ||
     Boolean(phoneHref) ||
-    Boolean(whatsappUrl) ||
     Boolean(site.location) ||
     Boolean(site.representation) ||
     activeSocials.length > 0;
@@ -222,8 +153,8 @@ export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
         </header>
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start lg:gap-10">
-          {/* Grouped Contact Card Column (left on desktop, stacked above form on mobile) */}
-          <CinematicReveal className="space-y-6 lg:col-span-5">
+          {/* Grouped Contact Card Column (left on desktop, stacked above WhatsApp panel on mobile) */}
+          <CinematicReveal className="space-y-6 lg:col-span-6 xl:col-span-5">
             {(site.bio || site.availabilityNote) ? (
               <div>
                 {site.bio ? (
@@ -248,52 +179,55 @@ export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
                 </div>
 
                 <div className="divide-y divide-[var(--border-hairline)]">
-                  {emailHref ? (
+                  {whatsappHref ? (
                     <div className="flex flex-col sm:flex-row sm:items-stretch sm:justify-between">
                       <a
-                        href={emailHref}
-                        className="contact-channel-link btn-clicky group flex min-w-0 flex-1 items-center gap-4 px-5 py-5 sm:gap-4 sm:px-7 sm:py-6"
+                        href={whatsappHref}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        aria-label={`Open WhatsApp chat with ${whatsappDisplay} (opens in a new tab)`}
+                        className="contact-channel-link btn-clicky group flex min-w-0 flex-1 items-center gap-3.5 px-4 py-5 sm:px-5 sm:py-6 xl:gap-4 xl:px-7"
                       >
                         <span
                           aria-hidden="true"
-                          className="contact-channel-icon inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+                          className="contact-channel-icon contact-channel-icon--whatsapp inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
                         >
-                          <Mail className="h-4 w-4" />
+                          <WhatsAppBrandIcon className="h-4 w-4" />
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block text-[11px] font-medium tracking-[0.18em] text-[var(--text-muted)] uppercase">
-                            Email
+                            WhatsApp
                           </span>
-                          <span className="contact-channel-value mt-1 block break-all text-sm font-medium sm:text-[15px]">
-                            {site.contactEmail}
+                          <span className="contact-channel-value mt-1 block font-mono text-sm font-medium whitespace-nowrap tabular-nums xl:text-[15px]">
+                            {whatsappDisplay}
                           </span>
                         </span>
-                        <ArrowUpRight
+                        <ExternalLink
                           className="contact-channel-arrow h-4 w-4 shrink-0"
                           aria-hidden="true"
                         />
                       </a>
-                      <div className="flex items-center border-t border-[var(--border-hairline)] px-5 py-3 sm:border-t-0 sm:border-l sm:px-4 sm:py-0">
+                      <div className="flex items-center border-t border-[var(--border-hairline)] px-4 py-3 sm:border-t-0 sm:border-l sm:px-3 sm:py-0 xl:px-4">
                         <button
                           type="button"
-                          onClick={() => handleCopy('email', site.contactEmail)}
+                          onClick={() => handleCopy('whatsapp', whatsappDisplay)}
                           aria-label={
-                            copiedField === 'email'
-                              ? 'Email address copied'
-                              : 'Copy email address'
+                            copiedField === 'whatsapp'
+                              ? 'WhatsApp number copied'
+                              : 'Copy WhatsApp number'
                           }
-                          className={`btn-water inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium tracking-[0.14em] uppercase whitespace-nowrap sm:w-auto ${
-                            copiedField === 'email'
+                          className={`btn-water inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium tracking-[0.14em] uppercase whitespace-nowrap backdrop-blur-md sm:w-auto sm:min-w-[90px] xl:min-w-[98px] xl:px-3.5 ${
+                            copiedField === 'whatsapp'
                               ? 'border-[var(--ui-solid-bg)] bg-[var(--ui-solid-bg)] text-[var(--ui-solid-ink)]'
                               : 'btn-water--muted'
                           }`}
                         >
-                          {copiedField === 'email' ? (
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          {copiedField === 'whatsapp' ? (
+                            <Check className="copied-check-pop h-3.5 w-3.5" aria-hidden="true" />
                           ) : (
                             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                           )}
-                          <span>{copiedField === 'email' ? 'Copied' : 'Copy'}</span>
+                          <span>{copiedField === 'whatsapp' ? 'Copied' : 'Copy'}</span>
                         </button>
                       </div>
                     </div>
@@ -303,7 +237,7 @@ export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
                     <div className="flex flex-col sm:flex-row sm:items-stretch sm:justify-between">
                       <a
                         href={phoneHref}
-                        className="contact-channel-link btn-clicky group flex min-w-0 flex-1 items-center gap-4 px-5 py-5 sm:gap-4 sm:px-7 sm:py-6"
+                        className="contact-channel-link btn-clicky group flex min-w-0 flex-1 items-center gap-3.5 px-4 py-5 sm:px-5 sm:py-6 xl:gap-4 xl:px-7"
                       >
                         <span
                           aria-hidden="true"
@@ -315,7 +249,7 @@ export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
                           <span className="block text-[11px] font-medium tracking-[0.18em] text-[var(--text-muted)] uppercase">
                             Phone
                           </span>
-                          <span className="contact-channel-value mt-1 block font-mono text-sm font-medium tabular-nums sm:text-[15px]">
+                          <span className="contact-channel-value mt-1 block font-mono text-sm font-medium whitespace-nowrap tabular-nums xl:text-[15px]">
                             {site.contactPhone}
                           </span>
                         </span>
@@ -324,7 +258,7 @@ export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
                           aria-hidden="true"
                         />
                       </a>
-                      <div className="flex items-center border-t border-[var(--border-hairline)] px-5 py-3 sm:border-t-0 sm:border-l sm:px-4 sm:py-0">
+                      <div className="flex items-center border-t border-[var(--border-hairline)] px-4 py-3 sm:border-t-0 sm:border-l sm:px-3 sm:py-0 xl:px-4">
                         <button
                           type="button"
                           onClick={() => handleCopy('phone', site.contactPhone)}
@@ -333,14 +267,14 @@ export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
                               ? 'Phone number copied'
                               : 'Copy phone number'
                           }
-                          className={`btn-water inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium tracking-[0.14em] uppercase whitespace-nowrap sm:w-auto ${
+                          className={`btn-water inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium tracking-[0.14em] uppercase whitespace-nowrap backdrop-blur-md sm:w-auto sm:min-w-[90px] xl:min-w-[98px] xl:px-3.5 ${
                             copiedField === 'phone'
                               ? 'border-[var(--ui-solid-bg)] bg-[var(--ui-solid-bg)] text-[var(--ui-solid-ink)]'
                               : 'btn-water--muted'
                           }`}
                         >
                           {copiedField === 'phone' ? (
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            <Check className="copied-check-pop h-3.5 w-3.5" aria-hidden="true" />
                           ) : (
                             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                           )}
@@ -363,7 +297,7 @@ export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
                         target="_blank"
                         rel="noreferrer noopener"
                         aria-label={`${social.label}: ${displayValue} (opens in a new tab)`}
-                        className="contact-channel-link btn-clicky group flex items-center gap-4 px-5 py-5 sm:gap-4 sm:px-7 sm:py-6"
+                        className="contact-channel-link btn-clicky group flex items-center gap-3.5 px-4 py-5 sm:px-5 sm:py-6 xl:gap-4 xl:px-7"
                       >
                         <span
                           aria-hidden="true"
@@ -390,34 +324,6 @@ export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
                       </a>
                     );
                   })}
-
-                  {whatsappUrl ? (
-                    <a
-                      href={whatsappUrl}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      className="contact-channel-link btn-clicky group flex items-center gap-4 px-5 py-5 sm:gap-4 sm:px-7 sm:py-6"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="contact-channel-icon inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
-                      >
-                        <MessageCircle className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[11px] font-medium tracking-[0.18em] text-[var(--text-muted)] uppercase">
-                          WhatsApp
-                        </span>
-                        <span className="contact-channel-value mt-1 block font-mono text-sm font-medium tabular-nums sm:text-[15px]">
-                          {site.whatsapp}
-                        </span>
-                      </span>
-                      <ExternalLink
-                        className="contact-channel-arrow h-4 w-4 shrink-0"
-                        aria-hidden="true"
-                      />
-                    </a>
-                  ) : null}
 
                   {site.location || site.representation ? (
                     <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
@@ -462,8 +368,8 @@ export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
 
                 {/* Screen reader announcement for copy confirmation */}
                 <span role="status" aria-live="polite" className="sr-only">
-                  {copiedField === 'email'
-                    ? 'Email address copied to clipboard.'
+                  {copiedField === 'whatsapp'
+                    ? 'WhatsApp number copied to clipboard.'
                     : copiedField === 'phone'
                       ? 'Phone number copied to clipboard.'
                       : ''}
@@ -481,212 +387,46 @@ export function ContactInfoClient({ initialSite }: ContactInfoClientProps) {
             )}
           </CinematicReveal>
 
-          {/* Direct Contact Form Column (right on desktop, below contact card on mobile) */}
-          <CinematicReveal delayMs={75} className="lg:col-span-7">
+          {/* Direct WhatsApp Panel (right on desktop, below contact card on mobile) */}
+          <CinematicReveal delayMs={75} className="lg:col-span-6 xl:col-span-7">
             <div className="glass-contact-panel p-5 sm:p-7 lg:p-8">
               <div className="border-b border-[var(--border-hairline)] pb-5">
                 <p className="text-xs font-medium tracking-[0.2em] text-[var(--text-secondary)] uppercase">
-                  Direct Inquiry
+                  Instant Booking &amp; Chat
                 </p>
                 <h2 className="mt-2 font-[family-name:var(--font-display)] text-2xl font-semibold tracking-tight text-[var(--text-primary)] uppercase sm:text-3xl">
-                  Send a Message
+                  Message on WhatsApp
                 </h2>
+                <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
+                  Click below to open {site.siteName || 'Khondokar Thanvir Sharia'}&rsquo;s WhatsApp account directly on{' '}
+                  <span className="font-mono text-[var(--text-primary)] tabular-nums">
+                    {whatsappDisplay}
+                  </span>{' '}
+                  and start chatting right away.
+                </p>
               </div>
 
-              {sentConfirmation ? (
-                <div role="status" className="py-8">
-                  <div className="flex items-start gap-4">
-                    <span
+              {whatsappHref ? (
+                <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <a
+                    href={whatsappHref}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    aria-label={`Open WhatsApp chat with ${whatsappDisplay} (opens in a new tab)`}
+                    className="btn-water btn-whatsapp btn-clicky group inline-flex min-h-[50px] w-full items-center justify-center gap-3 rounded-xl px-7 py-3 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap backdrop-blur-xl backdrop-saturate-150 sm:w-auto"
+                  >
+                    <WhatsAppBrandIcon className="h-4 w-4 shrink-0" />
+                    <span>Open WhatsApp</span>
+                    <ExternalLink
+                      className="h-3.5 w-3.5 opacity-80 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                       aria-hidden="true"
-                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--ui-solid-bg)] text-[var(--ui-solid-ink)]"
-                    >
-                      <CheckCircle2 className="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="font-[family-name:var(--font-display)] text-xl font-semibold tracking-tight text-[var(--text-primary)] uppercase">
-                        Message sent
-                      </h3>
-                      <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-                        Thank you for reaching out. Your inquiry has been delivered and will receive a reply at the email address you provided.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-8 border-t border-[var(--border-hairline)] pt-6">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSentConfirmation(false);
-                        setFormError(null);
-                        setFieldErrors({});
-                      }}
-                      className="btn-water btn-water--muted inline-flex min-h-[44px] items-center justify-center rounded-xl border px-5 py-2.5 text-xs font-medium tracking-[0.14em] uppercase whitespace-nowrap"
-                    >
-                      <span>Send Another Message</span>
-                    </button>
-                  </div>
+                    />
+                  </a>
+                  <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
+                    Direct: {whatsappDisplay}
+                  </span>
                 </div>
-              ) : (
-                <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
-                  {formError ? (
-                    <div
-                      role="alert"
-                      className="rounded-xl border border-red-400/40 bg-red-950/35 px-4 py-3 text-xs leading-relaxed text-red-100"
-                    >
-                      {formError}
-                    </div>
-                  ) : null}
-
-                  <div>
-                    <label
-                      htmlFor="contact-your-email"
-                      className="block text-[11px] font-medium tracking-[0.18em] text-[var(--text-secondary)] uppercase"
-                    >
-                      Your Email
-                    </label>
-                    <div
-                      className={`glass-contact-input-wrap mt-2 flex items-center gap-3 px-3.5 ${
-                        fieldErrors.email ? 'glass-contact-input-wrap--error' : ''
-                      }`}
-                    >
-                      <Mail
-                        aria-hidden="true"
-                        className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
-                      />
-                      <input
-                        ref={emailInputRef}
-                        id="contact-your-email"
-                        name="email"
-                        type="email"
-                        required
-                        maxLength={200}
-                        autoComplete="email"
-                        value={formState.email}
-                        onChange={(e) => {
-                          const nextValue = e.target.value;
-                          setFormState((prev) => ({ ...prev, email: nextValue }));
-                          if (fieldErrors.email) {
-                            setFieldErrors((prev) => ({ ...prev, email: undefined }));
-                          }
-                        }}
-                        placeholder="you@example.com"
-                        aria-invalid={Boolean(fieldErrors.email)}
-                        aria-describedby={fieldErrors.email ? 'contact-email-error' : undefined}
-                        className="min-w-0 flex-1 bg-transparent py-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-                      />
-                    </div>
-                    {fieldErrors.email ? (
-                      <p id="contact-email-error" className="mt-1.5 text-xs text-red-300">
-                        {fieldErrors.email}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="contact-subject"
-                      className="block text-[11px] font-medium tracking-[0.18em] text-[var(--text-secondary)] uppercase"
-                    >
-                      Subject
-                    </label>
-                    <div
-                      className={`glass-contact-input-wrap mt-2 flex items-center gap-3 px-3.5 ${
-                        fieldErrors.subject ? 'glass-contact-input-wrap--error' : ''
-                      }`}
-                    >
-                      <Tag
-                        aria-hidden="true"
-                        className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
-                      />
-                      <input
-                        id="contact-subject"
-                        name="subject"
-                        type="text"
-                        required
-                        maxLength={140}
-                        value={formState.subject}
-                        onChange={(e) => {
-                          const nextValue = e.target.value;
-                          setFormState((prev) => ({ ...prev, subject: nextValue }));
-                          if (fieldErrors.subject) {
-                            setFieldErrors((prev) => ({ ...prev, subject: undefined }));
-                          }
-                        }}
-                        placeholder="Project inquiry, shoot dates, or collaboration"
-                        aria-invalid={Boolean(fieldErrors.subject)}
-                        aria-describedby={
-                          fieldErrors.subject ? 'contact-subject-error' : undefined
-                        }
-                        className="min-w-0 flex-1 bg-transparent py-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-                      />
-                    </div>
-                    {fieldErrors.subject ? (
-                      <p id="contact-subject-error" className="mt-1.5 text-xs text-red-300">
-                        {fieldErrors.subject}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="contact-message"
-                      className="block text-[11px] font-medium tracking-[0.18em] text-[var(--text-secondary)] uppercase"
-                    >
-                      Message
-                    </label>
-                    <div
-                      className={`glass-contact-input-wrap mt-2 flex items-start gap-3 px-3.5 pt-3.5 pb-2 ${
-                        fieldErrors.message ? 'glass-contact-input-wrap--error' : ''
-                      }`}
-                    >
-                      <MessageSquare
-                        aria-hidden="true"
-                        className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-muted)]"
-                      />
-                      <textarea
-                        id="contact-message"
-                        name="message"
-                        rows={6}
-                        required
-                        maxLength={3000}
-                        value={formState.message}
-                        onChange={(e) => {
-                          const nextValue = e.target.value;
-                          setFormState((prev) => ({ ...prev, message: nextValue }));
-                          if (fieldErrors.message) {
-                            setFieldErrors((prev) => ({ ...prev, message: undefined }));
-                          }
-                        }}
-                        placeholder="Share your brief, schedule, location, or production notes..."
-                        aria-invalid={Boolean(fieldErrors.message)}
-                        aria-describedby={
-                          fieldErrors.message ? 'contact-message-error' : undefined
-                        }
-                        className="min-h-[152px] min-w-0 flex-1 resize-y bg-transparent pb-1.5 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-                      />
-                    </div>
-                    {fieldErrors.message ? (
-                      <p id="contact-message-error" className="mt-1.5 text-xs text-red-300">
-                        {fieldErrors.message}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <div className="border-t border-[var(--border-hairline)] pt-5">
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="btn-water btn-water--solid inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl px-7 py-3 text-xs font-semibold tracking-[0.16em] uppercase whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
-                    >
-                      {submitting ? (
-                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Send className="h-4 w-4" aria-hidden="true" />
-                      )}
-                      <span>{submitting ? 'Sending...' : 'Send Message'}</span>
-                    </button>
-                  </div>
-                </form>
-              )}
+              ) : null}
             </div>
           </CinematicReveal>
         </div>

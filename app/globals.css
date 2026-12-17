@@ -293,8 +293,11 @@ html[data-intro-seen="1"] [data-intro-overlay] {
 
 @keyframes btnClickRipple {
   0% {
-    transform: scale(0);
-    opacity: 0.92;
+    transform: scale(0.06);
+    opacity: 0.72;
+  }
+  45% {
+    opacity: 0.42;
   }
   100% {
     transform: scale(1);
@@ -302,18 +305,34 @@ html[data-intro-seen="1"] [data-intro-overlay] {
   }
 }
 
+@keyframes copiedPop {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.5;
+  }
+  65% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 @layer components {
   .btn-water {
     color: var(--text-primary);
+    border-radius: 12px;
     overflow: hidden;
     isolation: isolate;
     box-shadow:
-      0 4px 0 rgba(0, 0, 0, 0.55),
-      0 10px 24px rgba(0, 0, 0, 0.28),
-      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      0 10px 26px rgba(0, 0, 0, 0.32),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.22);
     transition:
-      transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1),
-      box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
       color 260ms cubic-bezier(0.22, 1, 0.36, 1) 70ms,
       border-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
       background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -360,42 +379,58 @@ html[data-intro-seen="1"] [data-intro-overlay] {
   }
 
   .btn-water--muted {
-    background-color: var(--bg-surface);
-    border-color: var(--border-hairline);
+    background-color: rgba(27, 29, 33, 0.48);
+    background-image: linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.09) 0%,
+      rgba(255, 255, 255, 0.02) 60%,
+      transparent 100%
+    );
+    border-color: rgba(185, 186, 195, 0.24);
     color: var(--text-secondary);
+    backdrop-filter: blur(16px) saturate(145%);
+    -webkit-backdrop-filter: blur(16px) saturate(145%);
   }
 
   .btn-water--surface {
-    background-color: var(--bg-surface);
+    background-color: rgba(27, 29, 33, 0.52);
+    background-image: linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.11) 0%,
+      rgba(255, 255, 255, 0.025) 55%,
+      rgba(14, 15, 18, 0.2) 100%
+    );
+    border-color: rgba(185, 186, 195, 0.28);
     color: var(--text-primary);
+    backdrop-filter: blur(16px) saturate(145%);
+    -webkit-backdrop-filter: blur(16px) saturate(145%);
   }
 
   .btn-water--glass {
-    background-color: rgba(22, 23, 26, 0.78);
-    border-color: rgba(185, 186, 195, 0.3);
+    background-color: rgba(255, 255, 255, 0.055);
+    background-image: linear-gradient(
+      150deg,
+      rgba(255, 255, 255, 0.15) 0%,
+      rgba(255, 255, 255, 0.045) 45%,
+      rgba(20, 22, 26, 0.24) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.26);
     color: var(--text-primary);
+    backdrop-filter: blur(20px) saturate(165%);
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
     box-shadow:
-      0 4px 0 rgba(0, 0, 0, 0.56),
-      0 12px 26px rgba(0, 0, 0, 0.34),
-      inset 0 1px 0 rgba(243, 242, 239, 0.14);
-  }
-
-  @supports (backdrop-filter: blur(1px)) {
-    .btn-water--glass {
-      background-color: rgba(22, 23, 26, 0.52);
-      backdrop-filter: blur(14px) saturate(135%);
-      -webkit-backdrop-filter: blur(14px) saturate(135%);
-    }
+      0 12px 30px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.32),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.22);
   }
 
   .btn-water:hover,
   .btn-water:focus-visible {
     color: var(--ui-solid-ink);
-    border-color: var(--ui-solid-bg);
+    border-color: rgba(255, 255, 255, 0.88);
     box-shadow:
-      0 6px 0 rgba(0, 0, 0, 0.52),
-      0 14px 28px rgba(0, 0, 0, 0.38),
-      inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      0 16px 34px rgba(0, 0, 0, 0.42),
+      inset 0 1px 0 rgba(255, 255, 255, 0.44);
     transform: translate3d(0, -1px, 0);
   }
 
@@ -412,13 +447,18 @@ html[data-intro-seen="1"] [data-intro-overlay] {
   }
 
   .btn-water--solid {
-    background-color: var(--ui-solid-bg);
+    background-color: rgba(248, 247, 244, 0.84);
+    background-image: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.94) 0%,
+      rgba(235, 234, 229, 0.78) 100%
+    );
     color: var(--ui-solid-ink);
-    border: 1px solid var(--ui-solid-bg);
+    border: 1px solid rgba(255, 255, 255, 0.82);
     box-shadow:
-      0 4px 0 rgba(0, 0, 0, 0.65),
-      0 12px 28px rgba(0, 0, 0, 0.36),
-      inset 0 1px 0 rgba(255, 255, 255, 0.78);
+      0 12px 30px rgba(0, 0, 0, 0.36),
+      inset 0 1px 0 #ffffff,
+      inset 0 -1px 0 rgba(22, 23, 26, 0.14);
   }
 
   .btn-water--solid::before {
@@ -433,25 +473,162 @@ html[data-intro-seen="1"] [data-intro-overlay] {
   .btn-water--solid:hover,
   .btn-water--solid:focus-visible {
     color: var(--text-primary);
-    border-color: var(--text-primary);
+    border-color: rgba(243, 242, 239, 0.72);
     box-shadow:
-      0 6px 0 rgba(0, 0, 0, 0.65),
-      0 14px 30px rgba(0, 0, 0, 0.42),
-      inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      0 16px 34px rgba(0, 0, 0, 0.44),
+      inset 0 1px 0 rgba(255, 255, 255, 0.24);
   }
 
   .btn-water:active,
   .btn-water.is-click-pressed {
-    transform: translate3d(0, 3px, 0) scale(0.97);
+    transform: translate3d(0, 2px, 0) scale(0.975);
     box-shadow:
-      0 1px 0 rgba(0, 0, 0, 0.6),
-      0 4px 10px rgba(0, 0, 0, 0.25),
-      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      0 4px 12px rgba(0, 0, 0, 0.3),
+      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  /* Refined Frosted Segmented Filter Dock & Tabs (Photography) */
+  .filter-dock {
+    background-color: rgba(27, 29, 33, 0.88);
+    background-image:
+      radial-gradient(circle at 6% 0%, rgba(84, 138, 224, 0.08), transparent 48%),
+      radial-gradient(circle at 94% 100%, rgba(214, 72, 72, 0.07), transparent 48%);
+    border: 1px solid rgba(185, 186, 195, 0.18);
+    box-shadow:
+      0 12px 30px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(243, 242, 239, 0.08);
+  }
+
+  @supports (backdrop-filter: blur(1px)) {
+    .filter-dock {
+      background-color: rgba(27, 29, 33, 0.66);
+      backdrop-filter: blur(16px) saturate(135%);
+      -webkit-backdrop-filter: blur(16px) saturate(135%);
+    }
+  }
+
+  .filter-tab {
+    border: 1px solid transparent;
+    box-shadow: none;
+    transition:
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .filter-tab--idle {
+    background-color: transparent;
+    color: var(--text-secondary);
+  }
+
+  .filter-tab--idle::before {
+    opacity: 0.34;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 120' preserveAspectRatio='none'%3E%3Cpath d='M0 24 Q 30 6 60 22 T 120 22 T 180 22 T 240 24 L 240 120 L 0 120 Z' fill='%23b9bac3'/%3E%3C/svg%3E");
+  }
+
+  .filter-tab--idle::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 120' preserveAspectRatio='none'%3E%3Cpath d='M0 22 Q 30 38 60 22 T 120 22 T 180 22 T 240 22 L 240 120 L 0 120 Z' fill='%23f3f2ef'/%3E%3C/svg%3E");
+  }
+
+  .filter-tab--idle:hover,
+  .filter-tab--idle:focus-visible {
+    color: var(--ui-solid-ink);
+    border-color: rgba(243, 242, 239, 0.72);
+    box-shadow:
+      0 6px 16px rgba(0, 0, 0, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    transform: translate3d(0, -1px, 0);
+  }
+
+  .filter-tab--active {
+    background-color: var(--ui-solid-bg);
+    color: var(--ui-solid-ink);
+    border-color: rgba(255, 255, 255, 0.85);
+    box-shadow:
+      0 6px 18px rgba(0, 0, 0, 0.36),
+      inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  }
+
+  .filter-tab--active::before,
+  .filter-tab--active::after {
+    opacity: 0;
+  }
+
+  .filter-tab--active:hover,
+  .filter-tab--active:focus-visible {
+    background-color: var(--ui-solid-bg-hover);
+    color: var(--ui-solid-ink);
+    border-color: #ffffff;
+    box-shadow:
+      0 8px 22px rgba(0, 0, 0, 0.42),
+      inset 0 1px 0 #ffffff;
+    transform: translate3d(0, -1px, 0);
+  }
+
+  .filter-tab:active,
+  .filter-tab.is-click-pressed {
+    transform: translate3d(0, 1px, 0) scale(0.975);
+    box-shadow:
+      0 2px 6px rgba(0, 0, 0, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  }
+
+  /* Studio WhatsApp Primary Action Button */
+  .btn-whatsapp {
+    background-color: rgba(20, 44, 32, 0.44);
+    background-image: linear-gradient(
+      155deg,
+      rgba(167, 243, 208, 0.16) 0%,
+      rgba(52, 211, 128, 0.05) 50%,
+      rgba(11, 27, 18, 0.24) 100%
+    );
+    border: 1px solid rgba(52, 211, 128, 0.44);
+    color: #eafaf1;
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    box-shadow:
+      0 12px 28px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(167, 243, 208, 0.26),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.24);
+  }
+
+  .btn-whatsapp::before {
+    opacity: 0.4;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 120' preserveAspectRatio='none'%3E%3Cpath d='M0 24 Q 30 6 60 22 T 120 22 T 180 22 T 240 24 L 240 120 L 0 120 Z' fill='%2334d399'/%3E%3C/svg%3E");
+  }
+
+  .btn-whatsapp::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 120' preserveAspectRatio='none'%3E%3Cpath d='M0 22 Q 30 38 60 22 T 120 22 T 180 22 T 240 22 L 240 120 L 0 120 Z' fill='%2325d366'/%3E%3C/svg%3E");
+  }
+
+  .btn-whatsapp:hover,
+  .btn-whatsapp:focus-visible {
+    color: #0b1b12;
+    border-color: #4ade80;
+    box-shadow:
+      0 16px 34px rgba(37, 211, 102, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  }
+
+  .contact-channel-icon--whatsapp {
+    border-color: rgba(52, 211, 128, 0.36);
+    color: #7ee8aa;
+  }
+
+  .btn-clicky {
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
   }
 
   .btn-clicky:active,
   .btn-clicky.is-click-pressed {
-    transform: translate3d(0, 2px, 0) scale(0.97);
+    transform: translate3d(0, 1px, 0) scale(0.985);
+  }
+
+  .copied-check-pop {
+    animation: copiedPop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   .btn-clicky-card {
@@ -465,7 +642,7 @@ html[data-intro-seen="1"] [data-intro-overlay] {
 
   .btn-clicky-card:active,
   .btn-clicky-card.is-click-pressed {
-    transform: translate3d(0, 2px, 0) scale(0.985);
+    transform: translate3d(0, 2px, 0) scale(0.988);
   }
 
   /* Contained Cool Matte Charcoal Surfaces & Photography Frosted Glass Cards */
@@ -637,17 +814,19 @@ html[data-intro-seen="1"] [data-intro-overlay] {
   }
 
   .btn-click-ripple {
-    position: absolute;
+    position: absolute !important;
     z-index: 3;
     border-radius: 9999px;
     pointer-events: none;
     background: radial-gradient(
       circle,
-      rgba(243, 242, 239, 0.48) 0%,
-      rgba(243, 242, 239, 0.18) 54%,
-      transparent 72%
+      rgba(243, 242, 239, 0.34) 0%,
+      rgba(130, 174, 246, 0.14) 44%,
+      rgba(243, 242, 239, 0.08) 64%,
+      transparent 74%
     );
-    animation: btnClickRipple 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    box-shadow: inset 0 0 0 1px rgba(243, 242, 239, 0.16);
+    animation: btnClickRipple 640ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
     will-change: transform, opacity;
   }
 
@@ -656,10 +835,11 @@ html[data-intro-seen="1"] [data-intro-overlay] {
   .btn-water--solid:not(:hover):not(:focus-visible) .btn-click-ripple {
     background: radial-gradient(
       circle,
-      rgba(22, 23, 26, 0.28) 0%,
+      rgba(22, 23, 26, 0.24) 0%,
       rgba(22, 23, 26, 0.1) 54%,
-      transparent 72%
+      transparent 74%
     );
+    box-shadow: inset 0 0 0 1px rgba(22, 23, 26, 0.14);
   }
 
   .contact-channel-link {
@@ -667,11 +847,11 @@ html[data-intro-seen="1"] [data-intro-overlay] {
     overflow: hidden;
     isolation: isolate;
     transition:
-      transform 145ms cubic-bezier(0.34, 1.56, 0.64, 1),
-      background-color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 260ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .contact-channel-link > * {
+  .contact-channel-link > :not(.btn-click-ripple) {
     position: relative;
     z-index: 2;
   }
@@ -820,6 +1000,10 @@ html[data-intro-seen="1"] [data-intro-overlay] {
   }
   .btn-water::before,
   .btn-water::after,
+  .btn-whatsapp::before,
+  .btn-whatsapp::after,
+  .filter-tab::before,
+  .filter-tab::after,
   .btn-click-ripple,
   .contact-channel-link::before,
   .contact-channel-link::after,
@@ -831,6 +1015,21 @@ html[data-intro-seen="1"] [data-intro-overlay] {
   .btn-water:focus-visible {
     background-color: var(--ui-solid-bg) !important;
     color: var(--ui-solid-ink) !important;
+  }
+  .btn-whatsapp:hover,
+  .btn-whatsapp:focus-visible {
+    background-color: #25d366 !important;
+    color: #0b1b12 !important;
+  }
+  .filter-tab--idle:hover,
+  .filter-tab--idle:focus-visible {
+    background-color: var(--ui-solid-bg) !important;
+    color: var(--ui-solid-ink) !important;
+    transform: none !important;
+  }
+  .filter-tab--active:hover,
+  .filter-tab--active:focus-visible {
+    transform: none !important;
   }
   .btn-water--solid:hover,
   .btn-water--solid:focus-visible {
@@ -851,6 +1050,8 @@ html[data-intro-seen="1"] [data-intro-overlay] {
   }
   .btn-water:active,
   .btn-water.is-click-pressed,
+  .filter-tab:active,
+  .filter-tab.is-click-pressed,
   .btn-clicky:active,
   .btn-clicky.is-click-pressed,
   .btn-clicky-card:active,
