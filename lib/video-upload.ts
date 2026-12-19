@@ -118,6 +118,24 @@ function resolveWritableDataDir(explicitDataDir?: string): string {
   return path.resolve(path.join(os.tmpdir(), 'kts-portfolio-data'));
 }
 
+function isTargetWritable(dirPath: string): boolean {
+  try {
+    let probe = path.resolve(dirPath);
+    while (!fs.existsSync(probe)) {
+      const parent = path.dirname(probe);
+      if (parent === probe) return false;
+      probe = parent;
+    }
+    if (!fs.statSync(probe).isDirectory()) {
+      return false;
+    }
+    fs.accessSync(probe, fs.constants.R_OK | fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function getRoots(options?: UploadRootsOptions) {
   const dataDir = resolveWritableDataDir(options?.dataDir);
   const uploadsDir = path.resolve(dataDir, 'uploads');
@@ -127,6 +145,23 @@ function getRoots(options?: UploadRootsOptions) {
   const mediaRoot = path.resolve(options?.mediaRoot ?? path.join(process.cwd(), 'public', 'media'));
   const contentRoot = path.resolve(options?.contentRoot ?? path.join(process.cwd(), 'content'));
   return { dataDir, uploadsDir, mediaRoot, contentRoot };
+}
+
+function mapFilesystemErrorMessage(error: unknown, phase: string): string {
+  const code = (error as NodeJS.ErrnoException)?.code;
+  if (code === 'EACCES' || code === 'EROFS' || code === 'EPERM') {
+    return `Unable to ${phase}: server media storage is read-only (${code}). This host does not allow saving files directly to disk.`;
+  }
+  if (code === 'ENOSPC') {
+    return `Unable to ${phase}: not enough server disk space left to save this file.`;
+  }
+  if (code === 'ENOENT') {
+    return `Unable to ${phase}: upload staging file went missing before completion. Please try uploading again.`;
+  }
+  if (code === 'EMFILE' || code === 'ENFILE') {
+    return `Unable to ${phase}: server is busy (too many open files). Please retry in a moment.`;
+  }
+  return `Unable to ${phase} (${code || 'storage error'}). Please try uploading again.`;
 }
 
 export function isValidUploadId(uploadId: string): boolean {
@@ -415,8 +450,8 @@ export interface InitUploadRequestPayload {
 export function initVideoUploadSession(
   input: InitUploadRequestPayload,
   options?: UploadRootsOptions,
-): { ok: true; meta: VideoUploadMeta } | { ok: false; status: 400 | 409; error: string } {
-  const { uploadsDir, contentRoot } = getRoots(options);
+): { ok: true; meta: VideoUploadMeta } | { ok: false; status: 400 | 409 | 503; error: string } {
+  const { uploadsDir, mediaRoot, contentRoot } = getRoots(options);
 
   const targetType: UploadTargetType | null =
     input.targetType === 'shoot'
@@ -432,6 +467,25 @@ export function initVideoUploadSession(
       ok: false,
       status: 400,
       error: 'Upload target must be "shoot", "showreel", or "photography".',
+    };
+  }
+
+  // Fast-fail before sending chunks if the destination folder is read-only
+  const requiredMediaDir =
+    targetType === 'photography'
+      ? path.join(mediaRoot, 'photography')
+      : targetType === 'showreel'
+        ? path.join(mediaRoot, 'showreel')
+        : path.join(mediaRoot, 'shoot');
+  const requiredContentDir =
+    targetType === 'shoot' ? path.join(contentRoot, 'shoots') : contentRoot;
+
+  if (!isTargetWritable(requiredMediaDir) || !isTargetWritable(requiredContentDir)) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'Server media storage is read-only on this hosting environment, so new files cannot be saved here right now.',
     };
   }
 
@@ -679,8 +733,15 @@ async function moveFileAcrossDevices(srcPath: string, destPath: string): Promise
     await fsp.rename(srcPath, destPath);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException)?.code;
-    if (code !== 'EXDEV') throw error;
+    if (code !== 'EXDEV' && code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') {
+      throw error;
+    }
     await fsp.copyFile(srcPath, destPath);
+    const [srcStat, destStat] = await Promise.all([fsp.stat(srcPath), fsp.stat(destPath)]);
+    if (srcStat.size !== destStat.size) {
+      await fsp.rm(destPath, { force: true }).catch(() => undefined);
+      throw new Error('Copied video size mismatch.');
+    }
     await fsp.unlink(srcPath);
   }
 }
@@ -697,7 +758,7 @@ export async function finalizeVideoUpload(
       publicPath: string;
       sizeBytes: number;
     }
-  | { ok: false; status: 400 | 404 | 409; error: string }
+  | { ok: false; status: 400 | 404 | 409 | 500; error: string }
 > {
   if (!isValidUploadId(uploadId)) {
     return { ok: false, status: 400, error: 'Invalid upload session ID.' };
@@ -732,7 +793,7 @@ export async function finalizeVideoUpload(
   }
 
   // Validate container header bytes
-  const headerBuf = Buffer.alloc(Math.min(32, stat.size));
+  const headerBuf = Buffer.alloc(Math.min(64, stat.size));
   const fh = await fsp.open(partPath, 'r');
   try {
     await fh.read(headerBuf, 0, headerBuf.length, 0);
@@ -758,84 +819,100 @@ export async function finalizeVideoUpload(
   }
 
   if (meta.targetType === 'photography') {
-    const photographyDir = resolveInsideRoot(mediaRoot, 'photography');
-    fs.mkdirSync(photographyDir, { recursive: true });
-    const finalFilename = makeUniqueDestinationFilename(photographyDir, meta.safeFilename);
-    const destPath = resolveInsideRoot(mediaRoot, 'photography', finalFilename);
-    await moveFileAcrossDevices(partPath, destPath);
+    try {
+      const photographyDir = resolveInsideRoot(mediaRoot, 'photography');
+      fs.mkdirSync(photographyDir, { recursive: true });
+      const finalFilename = makeUniqueDestinationFilename(photographyDir, meta.safeFilename);
+      const destPath = resolveInsideRoot(mediaRoot, 'photography', finalFilename);
+      await moveFileAcrossDevices(partPath, destPath);
 
-    const siteJsonPath = path.join(contentRoot, 'site.json');
-    const existingSite = loadSiteConfig(siteJsonPath);
-    const rawSite = fs.existsSync(siteJsonPath)
-      ? (JSON.parse(fs.readFileSync(siteJsonPath, 'utf8')) as Record<string, unknown>)
-      : ({} as Record<string, unknown>);
+      const siteJsonPath = path.join(contentRoot, 'site.json');
+      const existingSite = loadSiteConfig(siteJsonPath);
+      const rawSite = fs.existsSync(siteJsonPath)
+        ? (JSON.parse(fs.readFileSync(siteJsonPath, 'utf8')) as Record<string, unknown>)
+        : ({} as Record<string, unknown>);
 
-    const photoMeta = meta.photoMetadata ?? {
-      title: meta.altText || finalFilename,
-      series: 'On Set',
-      description: meta.caption,
-    };
-    const formattedCaption = formatPhotographyCaption(photoMeta.series, photoMeta.description);
-    const nextPhotography = [
-      {
-        file: finalFilename,
-        alt: photoMeta.title,
-        caption: formattedCaption,
-      },
-      ...existingSite.photography.filter(
-        (entry) => path.posix.basename(entry.file) !== finalFilename,
-      ),
-    ];
-    rawSite.photography = nextPhotography;
-    writeJsonAtomic(siteJsonPath, rawSite);
+      const photoMeta = meta.photoMetadata ?? {
+        title: meta.altText || finalFilename,
+        series: 'On Set',
+        description: meta.caption,
+      };
+      const formattedCaption = formatPhotographyCaption(photoMeta.series, photoMeta.description);
+      const nextPhotography = [
+        {
+          file: finalFilename,
+          alt: photoMeta.title,
+          caption: formattedCaption,
+        },
+        ...existingSite.photography.filter(
+          (entry) => path.posix.basename(entry.file) !== finalFilename,
+        ),
+      ];
+      rawSite.photography = nextPhotography;
+      writeJsonAtomic(siteJsonPath, rawSite);
 
-    await fsp.rm(sessionDir, { recursive: true, force: true });
+      await fsp.rm(sessionDir, { recursive: true, force: true });
 
-    return {
-      ok: true,
-      targetType: 'photography',
-      slug: null,
-      filename: finalFilename,
-      publicPath: `/media/photography/${encodeURIComponent(finalFilename)}`,
-      sizeBytes: stat.size,
-    };
+      return {
+        ok: true,
+        targetType: 'photography',
+        slug: null,
+        filename: finalFilename,
+        publicPath: `/media/photography/${encodeURIComponent(finalFilename)}`,
+        sizeBytes: stat.size,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        status: 500,
+        error: mapFilesystemErrorMessage(error, 'finalize uploaded photo'),
+      };
+    }
   }
 
   if (meta.targetType === 'showreel') {
-    const showreelDir = resolveInsideRoot(mediaRoot, 'showreel');
-    fs.mkdirSync(showreelDir, { recursive: true });
-    const finalFilename = makeUniqueDestinationFilename(showreelDir, meta.safeFilename);
-    const destPath = resolveInsideRoot(mediaRoot, 'showreel', finalFilename);
-    await moveFileAcrossDevices(partPath, destPath);
+    try {
+      const showreelDir = resolveInsideRoot(mediaRoot, 'showreel');
+      fs.mkdirSync(showreelDir, { recursive: true });
+      const finalFilename = makeUniqueDestinationFilename(showreelDir, meta.safeFilename);
+      const destPath = resolveInsideRoot(mediaRoot, 'showreel', finalFilename);
+      await moveFileAcrossDevices(partPath, destPath);
 
-    const siteJsonPath = path.join(contentRoot, 'site.json');
-    const existingSite = loadSiteConfig(siteJsonPath);
-    const rawSite = fs.existsSync(siteJsonPath)
-      ? (JSON.parse(fs.readFileSync(siteJsonPath, 'utf8')) as Record<string, unknown>)
-      : ({} as Record<string, unknown>);
-    const mediaSection =
-      typeof rawSite.media === 'object' && rawSite.media !== null
-        ? { ...(rawSite.media as Record<string, unknown>) }
-        : {};
-    mediaSection.showreel = {
-      ...existingSite.media.showreel,
-      file: finalFilename,
-      caption: meta.caption || existingSite.media.showreel.caption,
-      alt: meta.altText || existingSite.media.showreel.alt || 'Showreel',
-    };
-    rawSite.media = mediaSection;
-    writeJsonAtomic(siteJsonPath, rawSite);
+      const siteJsonPath = path.join(contentRoot, 'site.json');
+      const existingSite = loadSiteConfig(siteJsonPath);
+      const rawSite = fs.existsSync(siteJsonPath)
+        ? (JSON.parse(fs.readFileSync(siteJsonPath, 'utf8')) as Record<string, unknown>)
+        : ({} as Record<string, unknown>);
+      const mediaSection =
+        typeof rawSite.media === 'object' && rawSite.media !== null
+          ? { ...(rawSite.media as Record<string, unknown>) }
+          : {};
+      mediaSection.showreel = {
+        ...existingSite.media.showreel,
+        file: finalFilename,
+        caption: meta.caption || existingSite.media.showreel.caption,
+        alt: meta.altText || existingSite.media.showreel.alt || 'Showreel',
+      };
+      rawSite.media = mediaSection;
+      writeJsonAtomic(siteJsonPath, rawSite);
 
-    await fsp.rm(sessionDir, { recursive: true, force: true });
+      await fsp.rm(sessionDir, { recursive: true, force: true });
 
-    return {
-      ok: true,
-      targetType: 'showreel',
-      slug: null,
-      filename: finalFilename,
-      publicPath: `/media/showreel/${encodeURIComponent(finalFilename)}`,
-      sizeBytes: stat.size,
-    };
+      return {
+        ok: true,
+        targetType: 'showreel',
+        slug: null,
+        filename: finalFilename,
+        publicPath: `/media/showreel/${encodeURIComponent(finalFilename)}`,
+        sizeBytes: stat.size,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        status: 500,
+        error: mapFilesystemErrorMessage(error, 'finalize uploaded showreel video'),
+      };
+    }
   }
 
   // Target: Shoot video
@@ -844,83 +921,91 @@ export async function finalizeVideoUpload(
     return { ok: false, status: 400, error: 'Invalid target shoot slug.' };
   }
 
-  const videosDir = resolveInsideRoot(mediaRoot, 'shoot', slug, 'videos');
-  const photosDir = resolveInsideRoot(mediaRoot, 'shoot', slug, 'photos');
-  const postersDir = resolveInsideRoot(mediaRoot, 'shoot', slug, 'posters');
-  fs.mkdirSync(videosDir, { recursive: true });
-  fs.mkdirSync(photosDir, { recursive: true });
-  fs.mkdirSync(postersDir, { recursive: true });
+  try {
+    const videosDir = resolveInsideRoot(mediaRoot, 'shoot', slug, 'videos');
+    const photosDir = resolveInsideRoot(mediaRoot, 'shoot', slug, 'photos');
+    const postersDir = resolveInsideRoot(mediaRoot, 'shoot', slug, 'posters');
+    fs.mkdirSync(videosDir, { recursive: true });
+    fs.mkdirSync(photosDir, { recursive: true });
+    fs.mkdirSync(postersDir, { recursive: true });
 
-  const finalFilename = makeUniqueDestinationFilename(videosDir, meta.safeFilename);
-  const destPath = resolveInsideRoot(mediaRoot, 'shoot', slug, 'videos', finalFilename);
-  await moveFileAcrossDevices(partPath, destPath);
+    const finalFilename = makeUniqueDestinationFilename(videosDir, meta.safeFilename);
+    const destPath = resolveInsideRoot(mediaRoot, 'shoot', slug, 'videos', finalFilename);
+    await moveFileAcrossDevices(partPath, destPath);
 
-  const shootsDir = path.join(contentRoot, 'shoots');
-  fs.mkdirSync(shootsDir, { recursive: true });
-  const shootJsonPath = resolveInsideRoot(shootsDir, `${slug}.json`);
+    const shootsDir = path.join(contentRoot, 'shoots');
+    fs.mkdirSync(shootsDir, { recursive: true });
+    const shootJsonPath = resolveInsideRoot(shootsDir, `${slug}.json`);
 
-  const existingConfigs = loadShootConfigs(shootsDir);
-  const existingCfg = existingConfigs.find((s) => s.slug === slug);
+    const existingConfigs = loadShootConfigs(shootsDir);
+    const existingCfg = existingConfigs.find((s) => s.slug === slug);
 
-  if (existingCfg) {
-    const nextVideos = [
-      ...existingCfg.videos,
-      {
-        file: finalFilename,
-        poster: '',
-        caption: meta.caption,
-        alt: meta.altText || existingCfg.title,
-      },
-    ];
-    writeJsonAtomic(shootJsonPath, {
-      title: existingCfg.title,
-      category: existingCfg.category,
-      year: existingCfg.year,
-      role: existingCfg.role,
-      description: existingCfg.description,
-      cover: existingCfg.cover,
-      displayOrder: existingCfg.displayOrder,
-      published: existingCfg.published,
-      videos: nextVideos,
-      photos: existingCfg.photos,
-    });
-  } else {
-    const nextOrder =
-      existingConfigs.length > 0
-        ? Math.min(...existingConfigs.map((c) => c.displayOrder)) - 1
-        : 1;
-    const shootMeta = meta.shootMetadata;
-    writeJsonAtomic(shootJsonPath, {
-      title: shootMeta?.title || slug,
-      category: shootMeta?.category || 'Cinematography',
-      year: shootMeta?.year || String(new Date().getFullYear()),
-      role: shootMeta?.role || 'Cinematographer & Editor',
-      description: shootMeta?.description || '',
-      cover: '',
-      displayOrder: nextOrder < 0 ? nextOrder : 0,
-      published: shootMeta?.published !== false,
-      videos: [
+    if (existingCfg) {
+      const nextVideos = [
+        ...existingCfg.videos,
         {
           file: finalFilename,
           poster: '',
           caption: meta.caption,
-          alt: meta.altText || shootMeta?.title || slug,
+          alt: meta.altText || existingCfg.title,
         },
-      ],
-      photos: [],
-    });
+      ];
+      writeJsonAtomic(shootJsonPath, {
+        title: existingCfg.title,
+        category: existingCfg.category,
+        year: existingCfg.year,
+        role: existingCfg.role,
+        description: existingCfg.description,
+        cover: existingCfg.cover,
+        displayOrder: existingCfg.displayOrder,
+        published: existingCfg.published,
+        videos: nextVideos,
+        photos: existingCfg.photos,
+      });
+    } else {
+      const nextOrder =
+        existingConfigs.length > 0
+          ? Math.min(...existingConfigs.map((c) => c.displayOrder)) - 1
+          : 1;
+      const shootMeta = meta.shootMetadata;
+      writeJsonAtomic(shootJsonPath, {
+        title: shootMeta?.title || slug,
+        category: shootMeta?.category || 'Cinematography',
+        year: shootMeta?.year || String(new Date().getFullYear()),
+        role: shootMeta?.role || 'Cinematographer & Editor',
+        description: shootMeta?.description || '',
+        cover: '',
+        displayOrder: nextOrder < 0 ? nextOrder : 0,
+        published: shootMeta?.published !== false,
+        videos: [
+          {
+            file: finalFilename,
+            poster: '',
+            caption: meta.caption,
+            alt: meta.altText || shootMeta?.title || slug,
+          },
+        ],
+        photos: [],
+      });
+    }
+
+    await fsp.rm(sessionDir, { recursive: true, force: true });
+
+    return {
+      ok: true,
+      targetType: 'shoot',
+      slug,
+      filename: finalFilename,
+      publicPath: `/media/shoot/${encodeURIComponent(slug)}/videos/${encodeURIComponent(finalFilename)}`,
+      sizeBytes: stat.size,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 500,
+      error: mapFilesystemErrorMessage(error, 'finalize uploaded video'),
+    };
   }
-
-  await fsp.rm(sessionDir, { recursive: true, force: true });
-
-  return {
-    ok: true,
-    targetType: 'shoot',
-    slug,
-    filename: finalFilename,
-    publicPath: `/media/shoot/${encodeURIComponent(slug)}/videos/${encodeURIComponent(finalFilename)}`,
-    sizeBytes: stat.size,
-  };
 }
 
 export async function abortVideoUpload(

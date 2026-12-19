@@ -3,7 +3,7 @@ import {
   getClientIpAddress,
   isAdminAuthRateLimited,
   issueAdminToken,
-  verifyAdminCredentials,
+  verifyAdminPassword,
 } from '@/lib/admin-auth';
 
 export const dynamic = 'force-dynamic';
@@ -17,15 +17,15 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { username?: unknown; password?: unknown } = {};
+  let body: { password?: unknown } = {};
   try {
-    body = (await request.json()) as { username?: unknown; password?: unknown };
+    body = (await request.json()) as { password?: unknown };
   } catch {
     return NextResponse.json({ ok: false, error: 'Invalid JSON body.' }, { status: 400 });
   }
 
   try {
-    const verified = verifyAdminCredentials(body.username, body.password);
+    const verified = verifyAdminPassword(body.password);
     if (!verified.ok) {
       return NextResponse.json({ ok: false, error: verified.error }, { status: verified.status });
     }

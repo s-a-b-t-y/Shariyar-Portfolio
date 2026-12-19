@@ -3,7 +3,7 @@ import {
   getClientIpAddress,
   isAdminAuthRateLimited,
   issueAdminToken,
-  setupInitialAdminCredentials,
+  setupInitialAdminPassword,
 } from '@/lib/admin-auth';
 
 export const dynamic = 'force-dynamic';
@@ -17,15 +17,15 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { username?: unknown; password?: unknown } = {};
+  let body: { password?: unknown } = {};
   try {
-    body = (await request.json()) as { username?: unknown; password?: unknown };
+    body = (await request.json()) as { password?: unknown };
   } catch {
     return NextResponse.json({ ok: false, error: 'Invalid JSON body.' }, { status: 400 });
   }
 
   try {
-    const result = setupInitialAdminCredentials(body.username, body.password);
+    const result = setupInitialAdminPassword(body.password);
     if (!result.ok) {
       return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
     }
@@ -35,6 +35,8 @@ export async function POST(request: Request) {
       ok: true,
       username: result.username,
       token,
+      recoveryKey: result.recoveryKey,
+      hasRecoveryKey: true,
     });
   } catch (error) {
     return NextResponse.json(
@@ -42,8 +44,8 @@ export async function POST(request: Request) {
         ok: false,
         error:
           error instanceof Error
-            ? `Unable to initialize admin credentials: ${error.message}`
-            : 'Unable to initialize admin credentials.',
+            ? `Unable to initialize admin password: ${error.message}`
+            : 'Unable to initialize admin password.',
       },
       { status: 500 },
     );

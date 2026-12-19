@@ -24,9 +24,13 @@ export async function POST(
       );
     }
 
-    revalidatePath('/');
-    revalidatePath('/shoot');
-    revalidatePath('/photography');
+    try {
+      revalidatePath('/');
+      revalidatePath('/shoot');
+      revalidatePath('/photography');
+    } catch {
+      // Cache revalidation failure should not invalidate an already saved video
+    }
 
     return NextResponse.json({
       ok: true,
@@ -38,8 +42,15 @@ export async function POST(
     });
   } catch (error) {
     console.error('Upload finalize error:', error);
+    const code = (error as NodeJS.ErrnoException)?.code;
+    const message =
+      code === 'EACCES' || code === 'EROFS' || code === 'EPERM'
+        ? `Server media storage is read-only (${code}). This host does not allow saving files to disk.`
+        : code === 'ENOSPC'
+          ? 'Not enough disk space on the server to save this video.'
+          : 'Failed to finalize uploaded video. Please try uploading again.';
     return NextResponse.json(
-      { ok: false, error: 'Failed to finalize uploaded video.' },
+      { ok: false, error: message },
       { status: 500 },
     );
   }

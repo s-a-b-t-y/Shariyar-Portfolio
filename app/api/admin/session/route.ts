@@ -16,6 +16,7 @@ export async function GET(request: Request) {
       status: 'unclaimed',
       authenticated: false,
       username: null,
+      hasRecoveryKey: false,
     });
   }
 
@@ -29,6 +30,7 @@ export async function GET(request: Request) {
       status: 'unauthenticated',
       authenticated: false,
       username: null,
+      hasRecoveryKey: state.hasRecoveryKey,
     });
   }
 
@@ -38,5 +40,6 @@ export async function GET(request: Request) {
     status: 'authenticated',
     authenticated: true,
     username: claims.sub,
+    hasRecoveryKey: state.hasRecoveryKey,
   });
 }

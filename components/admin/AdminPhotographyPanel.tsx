@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
+  AlertCircle,
   ArrowUpRight,
   Camera,
   Check,
   CheckCircle2,
+  Loader2,
   Pencil,
   Trash2,
   Upload,
@@ -163,7 +165,7 @@ export function AdminPhotographyPanel({
         }),
       });
 
-      const initData = (await initRes.json()) as {
+      const initData = (await initRes.json().catch(() => ({}))) as {
         ok?: boolean;
         uploadId?: string;
         chunkSize?: number;
@@ -212,7 +214,7 @@ export function AdminPhotographyPanel({
           signal: controller.signal,
         });
 
-        const chunkData = (await chunkRes.json()) as {
+        const chunkData = (await chunkRes.json().catch(() => ({}))) as {
           ok?: boolean;
           error?: string;
         };
@@ -241,7 +243,7 @@ export function AdminPhotographyPanel({
         },
       );
 
-      const completeData = (await completeRes.json()) as {
+      const completeData = (await completeRes.json().catch(() => ({}))) as {
         ok?: boolean;
         filename?: string;
         error?: string;
@@ -491,17 +493,39 @@ export function AdminPhotographyPanel({
               ) : null}
             </div>
 
+            {/* Live Upload Progress Card */}
             {uploadProgress ? (
-              <div className="space-y-2.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] p-4">
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className="truncate font-medium text-[var(--text-primary)]">
-                    {uploadProgress.phase === 'initializing'
-                      ? 'Preparing photo upload...'
-                      : uploadProgress.phase === 'finalizing'
-                        ? 'Publishing to Photography gallery...'
-                        : `Uploading chunk ${uploadProgress.chunkIndex} of ${uploadProgress.totalChunks}`}
-                  </span>
-                  <span className="font-mono text-[var(--text-primary)] tabular-nums">
+              <div
+                role="status"
+                aria-live="polite"
+                className="upload-progress-card space-y-4 p-5"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-300/25 bg-sky-400/10 text-sky-200">
+                      <Loader2 className="h-4.5 w-4.5 animate-spin" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="upload-status-dot h-1.5 w-1.5 rounded-full bg-sky-300"
+                        />
+                        <p className="truncate text-xs font-semibold tracking-[0.12em] text-[var(--text-primary)] uppercase">
+                          {uploadProgress.phase === 'initializing'
+                            ? 'Preparing Upload'
+                            : uploadProgress.phase === 'finalizing'
+                              ? 'Publishing Photo'
+                              : `Uploading Chunk ${uploadProgress.chunkIndex} of ${uploadProgress.totalChunks}`}
+                        </p>
+                      </div>
+                      <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-secondary)]">
+                        {uploadProgress.filename}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span className="shrink-0 font-mono text-lg font-semibold tracking-tight text-[var(--text-primary)] tabular-nums">
                     {uploadPercent}%
                   </span>
                 </div>
@@ -512,25 +536,27 @@ export function AdminPhotographyPanel({
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={uploadPercent}
-                  className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]"
+                  className="upload-progress-track h-2.5 w-full"
                 >
                   <div
-                    className="h-full bg-[var(--ui-solid-bg)] transition-all duration-150"
-                    style={{ width: `${uploadPercent}%` }}
+                    className="upload-progress-fill h-full"
+                    style={{ width: `${Math.max(uploadPercent, 3)}%` }}
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-3 text-xs text-[var(--text-secondary)]">
-                  <span className="font-mono tabular-nums">
-                    {formatByteSize(uploadProgress.bytesUploaded)} /{' '}
-                    {formatByteSize(uploadProgress.totalBytes)}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+                  <span className="font-mono text-xs text-[var(--text-secondary)] tabular-nums">
+                    <span className="text-[var(--text-primary)]">
+                      {formatByteSize(uploadProgress.bytesUploaded)}
+                    </span>{' '}
+                    / {formatByteSize(uploadProgress.totalBytes)}
                   </span>
                   <button
                     type="button"
                     onClick={handleCancelUpload}
-                    className="inline-flex items-center gap-1 text-xs text-red-300 hover:text-red-200"
+                    className="btn-cancel-glass inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 px-3.5 py-1.5 text-[11px] font-semibold tracking-[0.12em] uppercase"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Cancel Upload</span>
                   </button>
                 </div>
@@ -538,18 +564,38 @@ export function AdminPhotographyPanel({
             ) : null}
 
             {uploadError ? (
-              <p
+              <div
                 role="alert"
-                className="rounded-xl border border-red-400/35 bg-red-950/35 px-4 py-3 text-xs leading-relaxed text-red-200"
+                className="upload-error-card flex items-start justify-between gap-3 p-4"
               >
-                {uploadError}
-              </p>
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-red-400/35 bg-red-500/15 text-red-200">
+                    <AlertCircle className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold tracking-[0.14em] text-red-200 uppercase">
+                      Upload Failed
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-red-100/90">
+                      {uploadError}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUploadError(null)}
+                  aria-label="Dismiss error"
+                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-red-300/20 text-red-200/80 transition hover:border-red-200/50 hover:bg-red-500/20 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
             ) : null}
 
             {uploadSuccess ? (
               <div
                 role="status"
-                className="flex flex-col gap-2 rounded-xl border border-emerald-400/35 bg-emerald-950/30 px-4 py-3 text-xs text-emerald-100"
+                className="flex flex-col gap-2 rounded-2xl border border-emerald-400/35 bg-emerald-950/35 px-4 py-3.5 text-xs text-emerald-100 backdrop-blur-md"
               >
                 <div className="flex items-center gap-2 font-medium">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
@@ -568,9 +614,14 @@ export function AdminPhotographyPanel({
             <button
               type="submit"
               disabled={Boolean(uploadProgress)}
-              className="btn-water btn-water--solid inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase backdrop-blur-xl backdrop-saturate-150 disabled:cursor-not-allowed disabled:opacity-60"
+              className="btn-water btn-water--solid btn-cinematic-sheen inline-flex min-h-[50px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase backdrop-blur-xl backdrop-saturate-150 disabled:cursor-not-allowed"
             >
-              <Upload className="h-4 w-4" aria-hidden="true" />
+              <span aria-hidden="true" className="btn-sheen-layer" />
+              {uploadProgress ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Upload className="h-4 w-4" aria-hidden="true" />
+              )}
               <span>
                 {uploadProgress ? 'Uploading Photo...' : 'Upload & Publish Photo'}
               </span>

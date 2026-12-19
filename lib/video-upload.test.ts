@@ -278,3 +278,80 @@ test('chunked .mp5 upload creates shoot project and scans into catalog', async (
   }
 });
 
+test('initVideoUploadSession fast-fails with 503 when target mediaRoot is not a writable directory', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kts-ro-upload-'));
+  const dataDir = path.join(root, '.data');
+  const blockedMediaPath = path.join(root, 'media-blocker-file');
+  const contentRoot = path.join(root, 'content');
+  fs.mkdirSync(path.join(contentRoot, 'shoots'), { recursive: true });
+  // Regular file blocks directory creation even when running as root
+  fs.writeFileSync(blockedMediaPath, 'not-a-directory', 'utf8');
+
+  try {
+    const res = initVideoUploadSession(
+      {
+        targetType: 'shoot',
+        shootMode: 'create',
+        title: 'Blocked Write Test',
+        filename: 'clip.mp4',
+        totalBytes: 1024,
+        chunkSize: 64 * 1024,
+      },
+      { dataDir, mediaRoot: blockedMediaPath, contentRoot },
+    );
+    assert.equal(res.ok, false);
+    if (res.ok) return;
+    assert.equal(res.status, 503);
+    assert.match(res.error, /read-only/i);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('finalizeVideoUpload returns sanitized 500 error instead of throwing when destination breaks mid-upload', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kts-finalize-fail-'));
+  const dataDir = path.join(root, '.data');
+  const mediaRoot = path.join(root, 'public', 'media');
+  const contentRoot = path.join(root, 'content');
+  fs.mkdirSync(path.join(mediaRoot, 'showreel'), { recursive: true });
+  fs.mkdirSync(path.join(contentRoot, 'shoots'), { recursive: true });
+
+  try {
+    const payload = buildValidMp4Payload(72 * 1024);
+    const initRes = initVideoUploadSession(
+      {
+        targetType: 'showreel',
+        filename: 'reel.mp4',
+        totalBytes: payload.length,
+        chunkSize: 128 * 1024,
+      },
+      { dataDir, mediaRoot, contentRoot },
+    );
+    assert.equal(initRes.ok, true);
+    if (!initRes.ok) return;
+
+    await appendVideoUploadChunk(initRes.meta.uploadId, 0, payload, {
+      dataDir,
+      mediaRoot,
+      contentRoot,
+    });
+
+    // Replace showreel dir with a regular file after upload init to force finalize failure
+    fs.rmSync(path.join(mediaRoot, 'showreel'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(mediaRoot, 'showreel'), 'blocked', 'utf8');
+
+    const finRes = await finalizeVideoUpload(initRes.meta.uploadId, {
+      dataDir,
+      mediaRoot,
+      contentRoot,
+    });
+    assert.equal(finRes.ok, false);
+    if (finRes.ok) return;
+    assert.equal(finRes.status, 500);
+    assert.match(finRes.error, /unable to finalize uploaded showreel video/i);
+    assert.doesNotMatch(finRes.error, new RegExp(root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+

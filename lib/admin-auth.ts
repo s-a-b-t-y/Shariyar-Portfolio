@@ -5,16 +5,21 @@ import path from 'node:path';
 import { NextResponse } from 'next/server';
 
 const TOKEN_TTL_SECONDS = 12 * 60 * 60;
+const DEFAULT_ADMIN_USERNAME = 'admin';
 const USERNAME_PATTERN = /^[a-zA-Z0-9._@-]{3,64}$/;
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export type AdminCredentialMode = 'env' | 'claimed' | 'unclaimed';
 
 export interface StoredAdminCredentials {
   username: string;
   passwordHash: string;
+  recoveryKeyHash?: string;
+  tokenVersion?: number;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface AdminAuthOptions {
@@ -27,6 +32,7 @@ export interface AdminTokenClaims {
   sub: string;
   iat: number;
   exp: number;
+  ver?: number | string;
 }
 
 const globalForAdminAuth = globalThis as typeof globalThis & {
@@ -76,6 +82,33 @@ function getSessionSecret(options?: AdminAuthOptions): Buffer {
   return globalForAdminAuth.__ktsAdminSessionSecret;
 }
 
+function writeCredentialsAtomic(credPath: string, record: StoredAdminCredentials): void {
+  const dir = path.dirname(credPath);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+  const tmpPath = `${credPath}.${crypto.randomUUID()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(record, null, 2) + '\n', {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+  fs.renameSync(tmpPath, credPath);
+}
+
+export function generateRecoveryKey(): string {
+  const groups: string[] = [];
+  for (let g = 0; g < 4; g++) {
+    let chunk = '';
+    for (let i = 0; i < 4; i++) {
+      chunk += RECOVERY_ALPHABET[crypto.randomInt(0, RECOVERY_ALPHABET.length)];
+    }
+    groups.push(chunk);
+  }
+  return `KTS-${groups.join('-')}`;
+}
+
+export function normalizeRecoveryKey(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
 export function hashPasswordScrypt(password: string, saltHex?: string): string {
   const salt = saltHex ?? crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -100,7 +133,9 @@ export function verifyPasswordScrypt(password: string, storedHash: string): bool
   return crypto.timingSafeEqual(actualBuf, expectedBuf);
 }
 
-export function validateAdminUsername(raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
+export function validateAdminUsername(
+  raw: unknown,
+): { ok: true; value: string } | { ok: false; error: string } {
   if (typeof raw !== 'string') {
     return { ok: false, error: 'Username is required.' };
   }
@@ -114,7 +149,9 @@ export function validateAdminUsername(raw: unknown): { ok: true; value: string }
   return { ok: true, value: trimmed };
 }
 
-export function validateAdminPassword(raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
+export function validateAdminPassword(
+  raw: unknown,
+): { ok: true; value: string } | { ok: false; error: string } {
   if (typeof raw !== 'string') {
     return { ok: false, error: 'Password is required.' };
   }
@@ -136,15 +173,26 @@ function readClaimedCredentials(options?: AdminAuthOptions): StoredAdminCredenti
   try {
     const raw = JSON.parse(fs.readFileSync(credPath, 'utf8')) as Record<string, unknown>;
     if (
-      typeof raw.username === 'string' &&
-      raw.username.trim().length > 0 &&
       typeof raw.passwordHash === 'string' &&
       raw.passwordHash.startsWith('scrypt:')
     ) {
+      const username =
+        typeof raw.username === 'string' && raw.username.trim().length > 0
+          ? raw.username.trim()
+          : DEFAULT_ADMIN_USERNAME;
       return {
-        username: raw.username.trim(),
+        username,
         passwordHash: raw.passwordHash,
+        recoveryKeyHash:
+          typeof raw.recoveryKeyHash === 'string' && raw.recoveryKeyHash.startsWith('scrypt:')
+            ? raw.recoveryKeyHash
+            : undefined,
+        tokenVersion:
+          typeof raw.tokenVersion === 'number' && Number.isFinite(raw.tokenVersion)
+            ? raw.tokenVersion
+            : 0,
         createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
+        updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
       };
     }
   } catch {
@@ -153,46 +201,74 @@ function readClaimedCredentials(options?: AdminAuthOptions): StoredAdminCredenti
   return null;
 }
 
+function getActiveTokenVersion(options?: AdminAuthOptions): number | string | null {
+  const env = options?.env ?? process.env;
+  const state = getAdminCredentialState(options);
+  if (state.mode === 'env') {
+    const envPassHash = env.ADMIN_PASSWORD_HASH?.trim() ?? '';
+    const envPassPlain = env.ADMIN_PASSWORD ?? '';
+    const source = envPassHash.startsWith('scrypt:') ? envPassHash : envPassPlain;
+    return crypto
+      .createHmac('sha256', getSessionSecret(options))
+      .update(source, 'utf8')
+      .digest('base64url')
+      .slice(0, 16);
+  }
+  if (state.mode === 'claimed') {
+    const claimed = readClaimedCredentials(options);
+    return claimed ? (claimed.tokenVersion ?? 0) : null;
+  }
+  return null;
+}
+
 export function getAdminCredentialState(options?: AdminAuthOptions): {
   mode: AdminCredentialMode;
   configuredUsername: string | null;
+  hasRecoveryKey: boolean;
 } {
   const env = options?.env ?? process.env;
   const envUser = env.ADMIN_USERNAME?.trim() ?? '';
   const envPassHash = env.ADMIN_PASSWORD_HASH?.trim() ?? '';
   const envPassPlain = env.ADMIN_PASSWORD ?? '';
+  const envResetKey = env.ADMIN_RESET_KEY?.trim() ?? '';
 
-  if (envUser && (envPassHash.startsWith('scrypt:') || envPassPlain.length > 0)) {
-    return { mode: 'env', configuredUsername: envUser };
+  if (envPassHash.startsWith('scrypt:') || envPassPlain.length > 0) {
+    return {
+      mode: 'env',
+      configuredUsername: envUser || DEFAULT_ADMIN_USERNAME,
+      hasRecoveryKey: false,
+    };
   }
 
   const claimed = readClaimedCredentials(options);
   if (claimed) {
-    return { mode: 'claimed', configuredUsername: claimed.username };
+    return {
+      mode: 'claimed',
+      configuredUsername: claimed.username,
+      hasRecoveryKey: Boolean(claimed.recoveryKeyHash) || envResetKey.length > 0,
+    };
   }
 
-  return { mode: 'unclaimed', configuredUsername: null };
+  return {
+    mode: 'unclaimed',
+    configuredUsername: null,
+    hasRecoveryKey: false,
+  };
 }
 
-export function setupInitialAdminCredentials(
-  usernameInput: unknown,
+export function setupInitialAdminPassword(
   passwordInput: unknown,
   options?: AdminAuthOptions,
 ):
-  | { ok: true; username: string }
+  | { ok: true; username: string; recoveryKey: string }
   | { ok: false; status: 400 | 409; error: string } {
   const state = getAdminCredentialState(options);
   if (state.mode !== 'unclaimed') {
     return {
       ok: false,
       status: 409,
-      error: 'Admin credentials have already been configured. Please sign in instead.',
+      error: 'Admin password has already been set. Please sign in instead.',
     };
-  }
-
-  const usernameCheck = validateAdminUsername(usernameInput);
-  if (!usernameCheck.ok) {
-    return { ok: false, status: 400, error: usernameCheck.error };
   }
 
   const passwordCheck = validateAdminPassword(passwordInput);
@@ -204,14 +280,19 @@ export function setupInitialAdminCredentials(
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o755 });
   const credPath = getCredentialsFilePath(options);
 
+  const recoveryKey = generateRecoveryKey();
+  const nowIso = new Date().toISOString();
   const record: StoredAdminCredentials = {
-    username: usernameCheck.value,
+    username: DEFAULT_ADMIN_USERNAME,
     passwordHash: hashPasswordScrypt(passwordCheck.value),
-    createdAt: new Date().toISOString(),
+    recoveryKeyHash: hashPasswordScrypt(normalizeRecoveryKey(recoveryKey)),
+    tokenVersion: 1,
+    createdAt: nowIso,
+    updatedAt: nowIso,
   };
 
   try {
-    fs.writeFileSync(credPath, JSON.stringify(record, null, 2), {
+    fs.writeFileSync(credPath, JSON.stringify(record, null, 2) + '\n', {
       encoding: 'utf8',
       flag: 'wx',
       mode: 0o600,
@@ -222,29 +303,23 @@ export function setupInitialAdminCredentials(
       return {
         ok: false,
         status: 409,
-        error: 'Admin credentials have already been configured. Please sign in instead.',
+        error: 'Admin password has already been set. Please sign in instead.',
       };
     }
     throw error;
   }
 
-  return { ok: true, username: record.username };
+  return { ok: true, username: record.username, recoveryKey };
 }
 
-export function verifyAdminCredentials(
-  usernameInput: unknown,
+export function verifyAdminPassword(
   passwordInput: unknown,
   options?: AdminAuthOptions,
 ):
   | { ok: true; username: string }
   | { ok: false; status: 400 | 401 | 409; error: string } {
-  if (typeof usernameInput !== 'string' || typeof passwordInput !== 'string') {
-    return { ok: false, status: 400, error: 'Username and password are required.' };
-  }
-
-  const trimmedUsername = usernameInput.trim();
-  if (!trimmedUsername || !passwordInput) {
-    return { ok: false, status: 400, error: 'Username and password are required.' };
+  if (typeof passwordInput !== 'string' || !passwordInput) {
+    return { ok: false, status: 400, error: 'Password is required.' };
   }
 
   const env = options?.env ?? process.env;
@@ -254,47 +329,189 @@ export function verifyAdminCredentials(
     return {
       ok: false,
       status: 409,
-      error: 'Admin account has not been created yet.',
+      error: 'Admin password has not been set yet.',
     };
   }
 
   if (state.mode === 'env') {
-    const envUser = env.ADMIN_USERNAME?.trim() ?? '';
     const envHash = env.ADMIN_PASSWORD_HASH?.trim() ?? '';
     const envPass = env.ADMIN_PASSWORD ?? '';
-
-    const userMatches = constantTimeEqualStrings(trimmedUsername, envUser);
     const passMatches = envHash.startsWith('scrypt:')
       ? verifyPasswordScrypt(passwordInput, envHash)
       : constantTimeEqualStrings(passwordInput, envPass);
 
-    if (userMatches && passMatches) {
-      return { ok: true, username: envUser };
+    if (passMatches) {
+      return { ok: true, username: state.configuredUsername || DEFAULT_ADMIN_USERNAME };
     }
-    return { ok: false, status: 401, error: 'Invalid username or password.' };
+    return { ok: false, status: 401, error: 'Incorrect password.' };
   }
 
   const claimed = readClaimedCredentials(options);
   if (!claimed) {
-    return { ok: false, status: 401, error: 'Invalid username or password.' };
+    return { ok: false, status: 401, error: 'Incorrect password.' };
   }
 
-  const userMatches = constantTimeEqualStrings(trimmedUsername, claimed.username);
-  const passMatches = verifyPasswordScrypt(passwordInput, claimed.passwordHash);
-
-  if (userMatches && passMatches) {
+  if (verifyPasswordScrypt(passwordInput, claimed.passwordHash)) {
     return { ok: true, username: claimed.username };
   }
 
-  return { ok: false, status: 401, error: 'Invalid username or password.' };
+  return { ok: false, status: 401, error: 'Incorrect password.' };
+}
+
+export function changeAdminPassword(
+  currentPasswordInput: unknown,
+  newPasswordInput: unknown,
+  options?: AdminAuthOptions,
+):
+  | { ok: true; username: string }
+  | { ok: false; status: 400 | 401 | 409; error: string } {
+  const state = getAdminCredentialState(options);
+  if (state.mode === 'unclaimed') {
+    return { ok: false, status: 409, error: 'Admin password has not been set yet.' };
+  }
+  if (state.mode === 'env') {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        'Password is managed by server environment settings (ADMIN_PASSWORD). Update it in your hosting environment variables.',
+    };
+  }
+
+  if (typeof currentPasswordInput !== 'string' || !currentPasswordInput) {
+    return { ok: false, status: 400, error: 'Current password is required.' };
+  }
+
+  const newPassCheck = validateAdminPassword(newPasswordInput);
+  if (!newPassCheck.ok) {
+    return { ok: false, status: 400, error: newPassCheck.error };
+  }
+
+  const claimed = readClaimedCredentials(options);
+  if (!claimed || !verifyPasswordScrypt(currentPasswordInput, claimed.passwordHash)) {
+    return { ok: false, status: 401, error: 'Current password is incorrect.' };
+  }
+
+  const updated: StoredAdminCredentials = {
+    ...claimed,
+    passwordHash: hashPasswordScrypt(newPassCheck.value),
+    tokenVersion: (claimed.tokenVersion ?? 0) + 1,
+    updatedAt: new Date().toISOString(),
+  };
+
+  writeCredentialsAtomic(getCredentialsFilePath(options), updated);
+  return { ok: true, username: updated.username };
+}
+
+export function regenerateAdminRecoveryKey(
+  currentPasswordInput: unknown,
+  options?: AdminAuthOptions,
+):
+  | { ok: true; recoveryKey: string }
+  | { ok: false; status: 400 | 401 | 409; error: string } {
+  const state = getAdminCredentialState(options);
+  if (state.mode === 'unclaimed') {
+    return { ok: false, status: 409, error: 'Admin password has not been set yet.' };
+  }
+  if (state.mode === 'env') {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        'Password is managed by server environment settings (ADMIN_PASSWORD). Recovery keys apply only to dashboard-managed passwords.',
+    };
+  }
+
+  if (typeof currentPasswordInput !== 'string' || !currentPasswordInput) {
+    return { ok: false, status: 400, error: 'Current password is required to generate a recovery key.' };
+  }
+
+  const claimed = readClaimedCredentials(options);
+  if (!claimed || !verifyPasswordScrypt(currentPasswordInput, claimed.passwordHash)) {
+    return { ok: false, status: 401, error: 'Current password is incorrect.' };
+  }
+
+  const newRecoveryKey = generateRecoveryKey();
+  const updated: StoredAdminCredentials = {
+    ...claimed,
+    recoveryKeyHash: hashPasswordScrypt(normalizeRecoveryKey(newRecoveryKey)),
+    updatedAt: new Date().toISOString(),
+  };
+
+  writeCredentialsAtomic(getCredentialsFilePath(options), updated);
+  return { ok: true, recoveryKey: newRecoveryKey };
+}
+
+export function resetAdminPasswordWithRecoveryKey(
+  recoveryKeyInput: unknown,
+  newPasswordInput: unknown,
+  options?: AdminAuthOptions,
+):
+  | { ok: true; username: string; recoveryKey: string }
+  | { ok: false; status: 400 | 401 | 409; error: string } {
+  const state = getAdminCredentialState(options);
+  if (state.mode === 'unclaimed') {
+    return { ok: false, status: 409, error: 'Admin password has not been set yet.' };
+  }
+  if (state.mode === 'env') {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        'Password is managed by server environment settings (ADMIN_PASSWORD). Update it in your hosting environment variables.',
+    };
+  }
+
+  if (typeof recoveryKeyInput !== 'string' || recoveryKeyInput.trim().length === 0) {
+    return { ok: false, status: 400, error: 'Recovery key is required.' };
+  }
+
+  const newPassCheck = validateAdminPassword(newPasswordInput);
+  if (!newPassCheck.ok) {
+    return { ok: false, status: 400, error: newPassCheck.error };
+  }
+
+  const claimed = readClaimedCredentials(options);
+  if (!claimed) {
+    return { ok: false, status: 401, error: 'Invalid recovery key.' };
+  }
+
+  const rawKey = recoveryKeyInput.trim();
+  const normalizedInput = normalizeRecoveryKey(rawKey);
+  const envResetKey = (options?.env ?? process.env).ADMIN_RESET_KEY?.trim() ?? '';
+
+  const matchesEnvReset =
+    envResetKey.length > 0 && constantTimeEqualStrings(rawKey, envResetKey);
+  const matchesStoredRecovery =
+    Boolean(claimed.recoveryKeyHash) &&
+    normalizedInput.length >= 12 &&
+    verifyPasswordScrypt(normalizedInput, claimed.recoveryKeyHash!);
+
+  if (!matchesEnvReset && !matchesStoredRecovery) {
+    return { ok: false, status: 401, error: 'Invalid recovery key.' };
+  }
+
+  const nextRecoveryKey = generateRecoveryKey();
+  const updated: StoredAdminCredentials = {
+    ...claimed,
+    passwordHash: hashPasswordScrypt(newPassCheck.value),
+    recoveryKeyHash: hashPasswordScrypt(normalizeRecoveryKey(nextRecoveryKey)),
+    tokenVersion: (claimed.tokenVersion ?? 0) + 1,
+    updatedAt: new Date().toISOString(),
+  };
+
+  writeCredentialsAtomic(getCredentialsFilePath(options), updated);
+  return { ok: true, username: updated.username, recoveryKey: nextRecoveryKey };
 }
 
 export function issueAdminToken(username: string, options?: AdminAuthOptions): string {
   const nowSec = Math.floor(Date.now() / 1000);
+  const ver = getActiveTokenVersion(options) ?? 0;
   const claims: AdminTokenClaims = {
     sub: username,
     iat: nowSec,
     exp: nowSec + TOKEN_TTL_SECONDS,
+    ver,
   };
   const encoded = Buffer.from(JSON.stringify(claims), 'utf8').toString('base64url');
   const signature = crypto
@@ -340,15 +557,19 @@ export function verifyAdminToken(
     if (decoded.exp <= nowSec) {
       return null;
     }
-    // If credential source changed (e.g. env overrides claimed user), ensure subject still matches active configured user
     const state = getAdminCredentialState(options);
     if (!state.configuredUsername || state.configuredUsername !== decoded.sub) {
+      return null;
+    }
+    const activeVer = getActiveTokenVersion(options);
+    if (activeVer === null || (decoded.ver ?? 0) !== activeVer) {
       return null;
     }
     return {
       sub: decoded.sub,
       iat: decoded.iat,
       exp: decoded.exp,
+      ver: decoded.ver,
     };
   } catch {
     return null;
