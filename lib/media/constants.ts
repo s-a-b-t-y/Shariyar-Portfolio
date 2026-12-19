@@ -6,7 +6,34 @@ export const IMAGE_EXTENSIONS = new Set([
   '.avif',
 ]);
 
-export const VIDEO_EXTENSIONS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.mkv']);
+export const VIDEO_EXTENSIONS = new Set([
+  '.mp4',
+  '.mp5',
+  '.m4v',
+  '.mov',
+  '.webm',
+  '.mkv',
+  '.avi',
+  '.wmv',
+  '.flv',
+  '.f4v',
+  '.mpeg',
+  '.mpg',
+  '.3gp',
+  '.3g2',
+  '.ts',
+  '.mts',
+  '.m2ts',
+  '.ogv',
+  '.vob',
+  '.asf',
+  '.divx',
+  '.rmvb',
+  '.mxf',
+]);
+
+export const VIDEO_FORMAT_SUMMARY = '.mp4, .mp5, .mov, .m4v, .webm, .mkv, .avi, .wmv, .flv, .mpeg, .mpg, .3gp, .ts, .mts, .m2ts, .ogv, .vob, .mxf';
+export const VIDEO_ACCEPT_ATTR = `${Array.from(VIDEO_EXTENSIONS).join(',')},video/*`;
 
 export const EXAMPLE_SHOOT_SLUG = 'example-shoot';
 export const EXAMPLE_SHOOT_JSON = 'example.json';

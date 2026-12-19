@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatByteSize, toStreamableMediaSrc } from '@/lib/media/media-url';
+import { VIDEO_ACCEPT_ATTR } from '@/lib/media/constants';
 import {
   AdminPhotographyPanel,
   type AdminPhotographyItem,
@@ -1260,30 +1261,45 @@ export function AdminPortalClient() {
                               className="mt-2 block w-full border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
                             />
                           </div>
-
-                          <div>
-                            <label
-                              htmlFor="shoot-cover-file"
-                              className="block text-xs font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase"
-                            >
-                              Optional Poster / Cover Image (.jpg, .png, .webp)
-                            </label>
-                            <input
-                              ref={coverInputRef}
-                              id="shoot-cover-file"
-                              type="file"
-                              accept=".jpg,.jpeg,.png,.webp,.avif,image/*"
-                              onChange={(e) => setSelectedCoverFile(e.target.files?.[0] ?? null)}
-                              className="mt-2 block w-full cursor-pointer border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5 text-xs text-[var(--text-secondary)] file:mr-4 file:border-0 file:bg-[var(--bg-elevated)] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[var(--text-primary)]"
-                            />
-                          </div>
                         </div>
                       )}
                     </div>
                   ) : null}
 
-                  {/* Caption & Video File Picker */}
+                  {/* Primary Video File Picker & Caption */}
                   <div className="space-y-4 border-t border-[var(--border-hairline)] pt-5">
+                    <div>
+                      <label
+                        htmlFor="shoot-video-file"
+                        className="block text-xs font-medium tracking-[0.16em] text-[var(--text-primary)] uppercase"
+                      >
+                        Video File * (.mp4, .mp5, .mov, .webm, .mkv, .avi, &amp; other video formats)
+                      </label>
+                      <input
+                        ref={videoInputRef}
+                        id="shoot-video-file"
+                        type="file"
+                        required
+                        accept={VIDEO_ACCEPT_ATTR}
+                        onChange={(e) => {
+                          setUploadError(null);
+                          setSelectedVideoFile(e.target.files?.[0] ?? null);
+                        }}
+                        className="mt-2 block w-full cursor-pointer rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-4 text-xs text-[var(--text-secondary)] file:mr-4 file:rounded-lg file:border-0 file:bg-[var(--ui-solid-bg)] file:px-4 file:py-2 file:text-xs file:font-semibold file:text-[var(--ui-solid-ink)]"
+                      />
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                        Supports .mp4, .mp5, .m4v, .mov, .webm, .mkv, .avi, .wmv, .flv, .mpeg, .mpg, .3gp, .ts, .mts, .m2ts, .ogv, .vob, .mxf — any file size.
+                      </p>
+                      {selectedVideoFile ? (
+                        <p className="mt-2 font-mono text-xs text-[var(--text-primary)]">
+                          Selected: {selectedVideoFile.name} ·{' '}
+                          <span className="text-[var(--text-secondary)]">
+                            {formatByteSize(selectedVideoFile.size)}
+                          </span>
+                        </p>
+                      ) : null}
+                    </div>
+
                     <div>
                       <label
                         htmlFor="video-caption"
@@ -1302,38 +1318,36 @@ export function AdminPortalClient() {
                             ? 'e.g. 2026 Cinematography & Color Reel'
                             : "e.g. Director's Cut — 4K Master"
                         }
-                        className="mt-2 block w-full border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
+                        className="mt-2 block w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
                       />
                     </div>
 
-                    <div>
-                      <label
-                        htmlFor="shoot-video-file"
-                        className="block text-xs font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase"
-                      >
-                        Video File * (.mp4, .mov, .m4v, .webm, .mkv — Any Size)
-                      </label>
-                      <input
-                        ref={videoInputRef}
-                        id="shoot-video-file"
-                        type="file"
-                        required
-                        accept=".mp4,.mov,.m4v,.webm,.mkv,video/*"
-                        onChange={(e) => {
-                          setUploadError(null);
-                          setSelectedVideoFile(e.target.files?.[0] ?? null);
-                        }}
-                        className="mt-2 block w-full cursor-pointer border border-dashed border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-4 text-xs text-[var(--text-secondary)] file:mr-4 file:border-0 file:bg-[var(--ui-solid-bg)] file:px-4 file:py-2 file:text-xs file:font-semibold file:text-[var(--ui-solid-ink)]"
-                      />
-                      {selectedVideoFile ? (
-                        <p className="mt-2 font-mono text-xs text-[var(--text-primary)]">
-                          Selected: {selectedVideoFile.name} ·{' '}
-                          <span className="text-[var(--text-secondary)]">
-                            {formatByteSize(selectedVideoFile.size)}
-                          </span>
+                    {targetType === 'shoot' && (shootMode === 'create' || shoots.length === 0) ? (
+                      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 p-4">
+                        <label
+                          htmlFor="shoot-cover-file"
+                          className="block text-xs font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase"
+                        >
+                          Optional Cover / Thumbnail Image (.jpg, .png, .webp, .avif)
+                        </label>
+                        <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                          Image thumbnail only — leave blank if you just want to upload the video.
                         </p>
-                      ) : null}
-                    </div>
+                        <input
+                          ref={coverInputRef}
+                          id="shoot-cover-file"
+                          type="file"
+                          accept=".jpg,.jpeg,.png,.webp,.avif,image/*"
+                          onChange={(e) => setSelectedCoverFile(e.target.files?.[0] ?? null)}
+                          className="mt-2.5 block w-full cursor-pointer rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2.5 text-xs text-[var(--text-secondary)] file:mr-4 file:rounded-md file:border-0 file:bg-[var(--bg-elevated)] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-[var(--text-primary)]"
+                        />
+                        {selectedCoverFile ? (
+                          <p className="mt-2 font-mono text-[11px] text-[var(--text-secondary)]">
+                            Thumbnail selected: {selectedCoverFile.name}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
 
                   {/* Live Upload Progress Bar */}

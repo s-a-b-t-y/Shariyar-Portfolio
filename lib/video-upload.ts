@@ -7,6 +7,7 @@ import {
   EXAMPLE_SHOOT_SLUG,
   IMAGE_EXTENSIONS,
   VIDEO_EXTENSIONS,
+  VIDEO_FORMAT_SUMMARY,
 } from './media/constants';
 import { isValidSlug, resolveInsideRoot } from './media/paths';
 import { loadShootConfigs, loadSiteConfig } from './media/config';
@@ -63,10 +64,28 @@ export interface UploadRootsOptions {
 
 const MIME_BY_EXT: Record<string, string> = {
   '.mp4': 'video/mp4',
+  '.mp5': 'video/mp4',
   '.m4v': 'video/mp4',
   '.mov': 'video/quicktime',
   '.webm': 'video/webm',
   '.mkv': 'video/x-matroska',
+  '.avi': 'video/x-msvideo',
+  '.divx': 'video/x-msvideo',
+  '.wmv': 'video/x-ms-wmv',
+  '.asf': 'video/x-ms-asf',
+  '.flv': 'video/x-flv',
+  '.f4v': 'video/mp4',
+  '.mpeg': 'video/mpeg',
+  '.mpg': 'video/mpeg',
+  '.vob': 'video/mpeg',
+  '.3gp': 'video/3gpp',
+  '.3g2': 'video/3gpp2',
+  '.ts': 'video/mp2t',
+  '.mts': 'video/mp2t',
+  '.m2ts': 'video/mp2t',
+  '.ogv': 'video/ogg',
+  '.rmvb': 'application/vnd.rn-realmedia-vbr',
+  '.mxf': 'application/mxf',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
@@ -142,28 +161,175 @@ export function sanitizeMediaFilename(rawFilename: string, fallbackExt = '.mp4')
   return { filename: `${safeStem}${ext}`, ext };
 }
 
-export function hasValidVideoSignature(ext: string, head: Buffer): boolean {
+function hasIsoBmffHeader(head: Buffer): boolean {
   if (head.length < 8) return false;
+  const atom = head.subarray(4, 8).toString('ascii');
+  return (
+    atom === 'ftyp' ||
+    atom === 'moov' ||
+    atom === 'mdat' ||
+    atom === 'wide' ||
+    atom === 'free' ||
+    atom === 'pnot' ||
+    atom === 'uuid' ||
+    atom === 'skip'
+  );
+}
+
+function hasMatroskaHeader(head: Buffer): boolean {
+  return (
+    head.length >= 4 &&
+    head[0] === 0x1a &&
+    head[1] === 0x45 &&
+    head[2] === 0xdf &&
+    head[3] === 0xa3
+  );
+}
+
+function hasAviHeader(head: Buffer): boolean {
+  return (
+    head.length >= 12 &&
+    head.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    head.subarray(8, 12).toString('ascii') === 'AVI '
+  );
+}
+
+function hasAsfHeader(head: Buffer): boolean {
+  return (
+    head.length >= 8 &&
+    head[0] === 0x30 &&
+    head[1] === 0x26 &&
+    head[2] === 0xb2 &&
+    head[3] === 0x75 &&
+    head[4] === 0x8e &&
+    head[5] === 0x66 &&
+    head[6] === 0xcf &&
+    head[7] === 0x11
+  );
+}
+
+function hasMpegPsHeader(head: Buffer): boolean {
+  return (
+    head.length >= 4 &&
+    head[0] === 0x00 &&
+    head[1] === 0x00 &&
+    head[2] === 0x01 &&
+    (head[3] === 0xba || head[3] === 0xb3 || head[3] === 0xe0 || head[3] === 0xbb)
+  );
+}
+
+function hasMpegTsHeader(head: Buffer): boolean {
+  return head.length >= 5 && (head[0] === 0x47 || head[4] === 0x47);
+}
+
+function hasFlvHeader(head: Buffer): boolean {
+  return head.length >= 4 && head.subarray(0, 3).toString('ascii') === 'FLV';
+}
+
+function hasOggHeader(head: Buffer): boolean {
+  return head.length >= 4 && head.subarray(0, 4).toString('ascii') === 'OggS';
+}
+
+function hasRealMediaHeader(head: Buffer): boolean {
+  return head.length >= 4 && head.subarray(0, 4).toString('ascii') === '.RMF';
+}
+
+function hasMxfHeader(head: Buffer): boolean {
+  return (
+    head.length >= 4 &&
+    head[0] === 0x06 &&
+    head[1] === 0x0e &&
+    head[2] === 0x2b &&
+    head[3] === 0x34
+  );
+}
+
+function isKnownBlockedExecutableOrText(head: Buffer): boolean {
+  if (head.length < 2) return false;
+  const asciiPrefix = head.subarray(0, Math.min(16, head.length)).toString('ascii').trimStart().toLowerCase();
+  if (
+    asciiPrefix.startsWith('<html') ||
+    asciiPrefix.startsWith('<!doctype') ||
+    asciiPrefix.startsWith('<script') ||
+    asciiPrefix.startsWith('<?php') ||
+    asciiPrefix.startsWith('<svg') ||
+    asciiPrefix.startsWith('<?xml') ||
+    asciiPrefix.startsWith('#!')
+  ) {
+    return true;
+  }
+  // Windows PE ("MZ") or Linux ELF
+  if (head[0] === 0x4d && head[1] === 0x5a) return true;
+  if (head.length >= 4 && head[0] === 0x7f && head[1] === 0x45 && head[2] === 0x4c && head[3] === 0x46) {
+    return true;
+  }
+  return false;
+}
+
+export function hasValidVideoSignature(ext: string, head: Buffer): boolean {
+  if (head.length < 4 || isKnownBlockedExecutableOrText(head)) return false;
   const lower = ext.toLowerCase();
 
-  if (lower === '.mp4' || lower === '.mov' || lower === '.m4v') {
-    const atom = head.subarray(4, 8).toString('ascii');
-    return (
-      atom === 'ftyp' ||
-      atom === 'moov' ||
-      atom === 'mdat' ||
-      atom === 'wide' ||
-      atom === 'free' ||
-      atom === 'pnot'
-    );
+  if (
+    lower === '.mp4' ||
+    lower === '.mov' ||
+    lower === '.m4v' ||
+    lower === '.3gp' ||
+    lower === '.3g2' ||
+    lower === '.f4v'
+  ) {
+    return hasIsoBmffHeader(head);
   }
 
   if (lower === '.webm' || lower === '.mkv') {
+    return hasMatroskaHeader(head);
+  }
+
+  if (lower === '.avi' || lower === '.divx') {
+    return hasAviHeader(head);
+  }
+
+  if (lower === '.wmv' || lower === '.asf') {
+    return hasAsfHeader(head);
+  }
+
+  if (lower === '.mpeg' || lower === '.mpg' || lower === '.vob') {
+    return hasMpegPsHeader(head) || hasMpegTsHeader(head);
+  }
+
+  if (lower === '.ts' || lower === '.mts' || lower === '.m2ts') {
+    return hasMpegTsHeader(head);
+  }
+
+  if (lower === '.flv') {
+    return hasFlvHeader(head);
+  }
+
+  if (lower === '.ogv') {
+    return hasOggHeader(head);
+  }
+
+  if (lower === '.rmvb') {
+    return hasRealMediaHeader(head);
+  }
+
+  if (lower === '.mxf') {
+    return hasMxfHeader(head);
+  }
+
+  // .mp5 is commonly a renamed MP4/MKV/AVI/MPEG container from mobile or CCTV exports
+  if (lower === '.mp5') {
     return (
-      head[0] === 0x1a &&
-      head[1] === 0x45 &&
-      head[2] === 0xdf &&
-      head[3] === 0xa3
+      hasIsoBmffHeader(head) ||
+      hasMatroskaHeader(head) ||
+      hasAviHeader(head) ||
+      hasAsfHeader(head) ||
+      hasMpegPsHeader(head) ||
+      hasMpegTsHeader(head) ||
+      hasFlvHeader(head) ||
+      hasOggHeader(head) ||
+      hasRealMediaHeader(head) ||
+      hasMxfHeader(head)
     );
   }
 
@@ -291,7 +457,7 @@ export function initVideoUploadSession(
     return {
       ok: false,
       status: 400,
-      error: `Unsupported video format "${rawExt || '(none)'}". Allowed: .mp4, .mov, .m4v, .webm, .mkv.`,
+      error: `Unsupported video format "${rawExt || '(none)'}". Allowed: ${VIDEO_FORMAT_SUMMARY}.`,
     };
   }
 
@@ -587,7 +753,7 @@ export async function finalizeVideoUpload(
       error:
         meta.targetType === 'photography'
           ? 'Uploaded file does not match a valid image signature (.jpg, .png, .webp, .avif).'
-          : 'Uploaded file does not match a valid video container signature (.mp4, .mov, .m4v, .webm, .mkv).',
+          : `Uploaded file does not match a valid video container signature (${VIDEO_FORMAT_SUMMARY}).`,
     };
   }
 
