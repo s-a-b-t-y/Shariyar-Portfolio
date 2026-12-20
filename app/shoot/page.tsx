@@ -9,7 +9,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const prefix = site.siteName || 'Portfolio';
   return {
     title: `Shoot — ${prefix}`,
-    description: 'Showreel, cinematography, and video editing projects.',
+    description: 'Cinematography and video editing projects.',
   };
 }
 

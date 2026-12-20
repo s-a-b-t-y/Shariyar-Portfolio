@@ -6,7 +6,6 @@ import type { PortfolioCatalogData, ShootItem } from '@/lib/portfolio-types';
 import { useFirebasePortfolio } from '@/components/firebase/FirebaseProvider';
 import { PlaceholderFrame } from '@/components/ui/PlaceholderFrame';
 import { CinematicReveal } from '@/components/ui/CinematicReveal';
-import { ParallaxFrame } from '@/components/ui/ParallaxFrame';
 import { mergeShootLists, toStreamableMediaSrc } from '@/lib/media/media-url';
 
 interface ShootGalleryClientProps {
@@ -16,10 +15,6 @@ interface ShootGalleryClientProps {
 export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) {
   const { remotePortfolio } = useFirebasePortfolio();
 
-  const showreelMedia =
-    initialCatalog.site.showreelMedia ?? remotePortfolio?.site?.showreelMedia ?? null;
-  const showreelPosterPath =
-    initialCatalog.site.showreelPosterPath ?? remotePortfolio?.site?.showreelPosterPath ?? null;
   const shoots = mergeShootLists(initialCatalog.shoots, remotePortfolio?.shoots);
 
   const [activeShoot, setActiveShoot] = useState<ShootItem | null>(null);
@@ -90,13 +85,13 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
 
   return (
     <section className="bg-[var(--bg-canvas)]">
-      <div className="mx-auto max-w-[1360px] px-6 py-14 md:px-10 lg:py-20">
-        <header className="mb-14 border-b border-[var(--border-hairline)] pb-10">
+      <div className="mx-auto max-w-[1220px] px-6 py-12 md:px-10 lg:py-16">
+        <header className="mb-10 border-b border-[var(--border-hairline)] pb-7">
           <p className="text-xs font-medium tracking-[0.22em] text-[var(--text-secondary)] uppercase">
             Cinematography &amp; Editing
           </p>
-          <div className="mt-4 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-            <h1 className="font-[family-name:var(--font-display)] text-4xl font-bold tracking-tight text-balance text-[var(--text-primary)] uppercase sm:text-6xl">
+          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <h1 className="font-[family-name:var(--font-display)] text-4xl font-bold tracking-tight text-balance text-[var(--text-primary)] uppercase sm:text-5xl">
               Shoot
             </h1>
             {shoots.length > 0 ? (
@@ -107,205 +102,130 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
           </div>
         </header>
 
-        {/* Larger Main Showreel Showcase */}
-        <section aria-labelledby="showreel-heading" className="mb-20 border-b border-[var(--border-hairline)] pb-16">
-          <div className="mb-6 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-            <div>
-              <p className="text-xs font-medium tracking-[0.2em] text-[var(--text-muted)] uppercase">
-                01. Featured Reel
-              </p>
-              <h2
-                id="showreel-heading"
-                className="mt-2 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-[var(--text-primary)] uppercase sm:text-4xl"
-              >
-                Showreel
-              </h2>
-            </div>
-            {showreelMedia?.caption ? (
-              <p className="max-w-md text-sm text-[var(--text-secondary)] md:text-right">
-                {showreelMedia.caption}
-              </p>
-            ) : null}
-          </div>
-
-          {showreelMedia && showreelMedia.mediaKind === 'video' ? (
-            <div className="surface-panel-matte overflow-hidden bg-black">
-              <video
-                src={toStreamableMediaSrc(showreelMedia.publicPath)}
-                poster={showreelPosterPath ? toStreamableMediaSrc(showreelPosterPath) : undefined}
-                controls
-                playsInline
-                preload="metadata"
-                aria-label={showreelMedia.altText || 'Main showreel'}
-                className="block h-auto max-h-[82vh] w-full bg-black"
-              />
-            </div>
-          ) : (
-            <PlaceholderFrame
-              label="Main Showreel"
-              hint="Featured cinematography and editing showreel will screen here once published."
-              kind="video"
-              aspectClassName="aspect-[21/9]"
-            />
-          )}
-        </section>
-
-        {/* Project Groups: Video, Supporting Stills & Brief Credits */}
-        <section aria-labelledby="shoot-projects-heading">
-          <div className="mb-12 flex items-baseline justify-between border-b border-[var(--border-hairline)] pb-5">
-            <div>
-              <p className="text-xs font-medium tracking-[0.2em] text-[var(--text-muted)] uppercase">
-                02. Project Groups
-              </p>
-              <h2
-                id="shoot-projects-heading"
-                className="mt-2 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-[var(--text-primary)] uppercase sm:text-4xl"
-              >
-                Selected Shoots
-              </h2>
-            </div>
-          </div>
-
+        <section aria-label="Shoot projects">
           {shoots.length > 0 ? (
-            <div className="space-y-16 lg:space-y-24">
+            <div className="grid grid-cols-1 auto-rows-fr gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-7">
               {shoots.map((shoot, index) => {
-                const metaParts = [shoot.role, shoot.category, shoot.year].filter(
-                  (part) => part.trim().length > 0,
-                );
                 const leadCover =
                   shoot.coverPath ??
                   shoot.videos[0]?.posterPath ??
                   shoot.photos[0]?.publicPath ??
                   null;
-                const supportingStills = shoot.photos
-                  .filter((p) => p.publicPath !== leadCover)
-                  .slice(0, 2);
+                const leadVideo = shoot.videos[0] ?? null;
+                const delay = ((index % 3) * 75) as 0 | 75 | 150;
+                const metaLabel = [shoot.category, shoot.year]
+                  .filter((part) => part && part.trim().length > 0)
+                  .join(' · ');
+                const clipCount = shoot.videos.length;
+                const footerActionLabel =
+                  clipCount > 1 ? `Watch (${clipCount} clips)` : 'Watch Film';
 
                 return (
                   <CinematicReveal
                     as="article"
                     key={shoot.id}
-                    className="border-b border-[var(--border-hairline)] pb-14 last:border-b-0 last:pb-0"
+                    delayMs={delay}
+                    className="flex h-full"
                   >
-                    <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-                      <div>
-                        {metaParts.length > 0 ? (
-                          <p className="flex flex-wrap items-center gap-2 text-xs tracking-wider text-[var(--text-secondary)] uppercase">
-                            {metaParts.map((part, idx) => (
-                              <span key={`${part}-${idx}`} className="inline-flex items-center gap-2">
-                                {idx > 0 ? <span aria-hidden="true">·</span> : null}
-                                <span className={part === shoot.year ? 'font-mono tabular-nums' : ''}>
-                                  {part}
-                                </span>
+                    <button
+                      ref={(el) => {
+                        triggerRefs.current[shoot.slug] = el;
+                      }}
+                      type="button"
+                      data-no-ripple="true"
+                      onClick={() => openShootDialog(shoot)}
+                      aria-label={`Watch shoot: ${shoot.title}`}
+                      className="glass-photo-card btn-clicky-card group flex h-full w-full cursor-pointer flex-col text-left"
+                    >
+                      <span className="glass-photo-card-shell flex h-full w-full flex-col">
+                        {/* Compact Portrait-Friendly Poster Frame */}
+                        <span className="relative block aspect-[4/5] w-full shrink-0 overflow-hidden border-b border-[var(--border-hairline)] bg-[#0f1013]">
+                          {leadCover ? (
+                            <img
+                              src={toStreamableMediaSrc(leadCover)}
+                              alt={`${shoot.title} poster`}
+                              loading={index < 3 ? 'eager' : 'lazy'}
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="block h-full w-full object-cover object-[50%_20%] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.035]"
+                            />
+                          ) : leadVideo ? (
+                            <video
+                              src={toStreamableMediaSrc(leadVideo.publicPath)}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              aria-label={leadVideo.altText || `${shoot.title} preview frame`}
+                              className="block h-full w-full bg-[#0f1013] object-cover object-[50%_20%] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.035]"
+                            />
+                          ) : (
+                            <PlaceholderFrame
+                              label={shoot.title}
+                              kind="video"
+                              aspectClassName="aspect-[4/5]"
+                            />
+                          )}
+
+                          {/* Measured Soft Vignette for Contrast */}
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-black/10 transition-opacity duration-300 group-hover:from-black/50"
+                          />
+
+                          {/* Glass Play Control */}
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute right-4 bottom-4 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-[#16171a]/75 text-[var(--text-primary)] shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:border-white/60 group-hover:bg-[var(--ui-solid-bg)] group-hover:text-[var(--ui-solid-ink)]"
+                          >
+                            <Play className="ml-0.5 h-4 w-4 fill-current" />
+                          </span>
+                        </span>
+
+                        {/* Refined Unboxed Card Caption */}
+                        <span className="glass-photo-caption flex w-full flex-1 flex-col justify-between p-5">
+                          <span className="block w-full">
+                            <span className="flex items-baseline justify-between gap-3 text-[11px] font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase">
+                              <span className="truncate">{metaLabel || 'Film Project'}</span>
+                              <span className="shrink-0 font-mono text-[var(--text-muted)] tabular-nums">
+                                {String(index + 1).padStart(2, '0')}
                               </span>
-                            ))}
-                          </p>
-                        ) : null}
-
-                        <h3 className="mt-2 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-[var(--text-primary)] uppercase sm:text-4xl">
-                          {shoot.title}
-                        </h3>
-                      </div>
-
-                      <button
-                        ref={(el) => {
-                          triggerRefs.current[shoot.slug] = el;
-                        }}
-                        type="button"
-                        onClick={() => openShootDialog(shoot)}
-                        aria-label={`Open shoot: ${shoot.title}`}
-                        className="btn-water btn-water--glass inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-medium tracking-[0.16em] uppercase backdrop-blur-xl backdrop-saturate-150"
-                      >
-                        <span>Watch &amp; Credits</span>
-                        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                      {/* Lead Film / Frame */}
-                      <div className={supportingStills.length > 0 ? 'lg:col-span-8' : 'lg:col-span-12'}>
-                        <button
-                          type="button"
-                          data-no-ripple="true"
-                          onClick={() => openShootDialog(shoot)}
-                          aria-label={`Play shoot: ${shoot.title}`}
-                          className="btn-clicky-card group relative block w-full overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-left focus-visible:outline-none"
-                        >
-                          <div className="relative aspect-[16/9] overflow-hidden bg-black">
-                            {leadCover ? (
-                              <ParallaxFrame amplitudePx={14} className="h-full w-full">
-                                <img
-                                  src={toStreamableMediaSrc(leadCover)}
-                                  alt={`${shoot.title} poster`}
-                                  loading={index < 2 ? 'eager' : 'lazy'}
-                                  referrerPolicy="no-referrer"
-                                  className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.015]"
-                                />
-                              </ParallaxFrame>
-                            ) : shoot.videos[0] ? (
-                              <video
-                                src={toStreamableMediaSrc(shoot.videos[0].publicPath)}
-                                muted
-                                playsInline
-                                preload="metadata"
-                                aria-label={shoot.videos[0].altText || `${shoot.title} preview frame`}
-                                className="h-full w-full bg-black object-cover transition-transform duration-500 group-hover:scale-[1.015]"
-                              />
-                            ) : (
-                              <PlaceholderFrame
-                                label={shoot.title}
-                                kind="video"
-                                aspectClassName="aspect-[16/9]"
-                              />
-                            )}
-                            <span
-                              aria-hidden="true"
-                              className="absolute right-5 bottom-5 inline-flex h-12 w-12 items-center justify-center border border-[var(--border-strong)] bg-[var(--bg-canvas)]/90 text-[var(--text-primary)] transition-colors group-hover:bg-[var(--ui-solid-bg)] group-hover:text-[var(--ui-solid-ink)]"
-                            >
-                              <Play className="h-4 w-4" />
                             </span>
-                          </div>
-                        </button>
-                      </div>
 
-                      {/* Supporting Stills & Brief Credits Column */}
-                      {supportingStills.length > 0 ? (
-                        <div className="flex flex-col gap-6 lg:col-span-4">
-                          {supportingStills.map((still) => (
-                            <button
-                              key={still.id}
-                              type="button"
-                              data-no-ripple="true"
-                              onClick={() => openShootDialog(shoot)}
-                              aria-label={`View still from ${shoot.title}`}
-                              className="btn-clicky-card group block overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-left focus-visible:outline-none"
-                            >
-                              <img
-                                src={still.publicPath}
-                                alt={still.altText || `${shoot.title} supporting still`}
-                                loading="lazy"
-                                referrerPolicy="no-referrer"
-                                className="aspect-[16/10] w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-                              />
-                            </button>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
+                            <span className="mt-2 block font-[family-name:var(--font-display)] text-lg leading-snug font-semibold tracking-tight text-balance text-[var(--text-primary)] uppercase sm:text-[1.18rem]">
+                              {shoot.title}
+                            </span>
 
-                    {shoot.description ? (
-                      <p className="mt-5 max-w-3xl text-sm leading-relaxed text-[var(--text-secondary)]">
-                        {shoot.description}
-                      </p>
-                    ) : null}
+                            {shoot.role ? (
+                              <span className="mt-1.5 block truncate text-xs text-[var(--text-muted)]">
+                                {shoot.role}
+                              </span>
+                            ) : null}
+
+                            {shoot.description ? (
+                              <span className="mt-2.5 line-clamp-2 block text-sm leading-relaxed text-[var(--text-secondary)]">
+                                {shoot.description}
+                              </span>
+                            ) : null}
+                          </span>
+
+                          <span className="mt-4 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3.5 text-[11px] font-medium tracking-[0.16em] text-[var(--text-muted)] uppercase transition-colors duration-200 group-hover:text-[var(--text-primary)]">
+                            <span>{footerActionLabel}</span>
+                            <ArrowUpRight
+                              className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                              aria-hidden="true"
+                            />
+                          </span>
+                        </span>
+                      </span>
+                    </button>
                   </CinematicReveal>
                 );
               })}
             </div>
           ) : (
             <PlaceholderFrame
-              label="Selected Shoots"
-              hint="Individual film spreads, supporting stills, and credits will appear here once published."
+              label="Shoot Projects"
+              hint="Film projects and video clips will appear here once published."
               kind="video"
               aspectClassName="aspect-[21/9]"
             />
@@ -313,17 +233,22 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
         </section>
       </div>
 
-      {/* Accessible Shoot Dialog */}
+      {/* Accessible Shoot Screening Dialog */}
       {activeShoot ? (
         <div
           role="dialog"
           aria-modal="true"
           aria-label={activeShoot.title}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              closeShootDialog();
+            }
+          }}
           className="fixed inset-0 z-50 overflow-y-auto bg-[#16171A]/95 p-4 backdrop-blur-sm md:p-8"
         >
-          <div className="surface-panel-matte mx-auto max-w-5xl overflow-hidden">
-            <div className="flex items-start justify-between gap-4 border-b border-[var(--border-hairline)] p-6">
-              <div>
+          <div className="surface-panel-matte mx-auto max-w-4xl overflow-hidden">
+            <div className="flex items-start justify-between gap-4 border-b border-[var(--border-hairline)] px-5 py-4 sm:px-6 sm:py-5">
+              <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2 text-xs tracking-wider text-[var(--text-secondary)] uppercase">
                   {[activeShoot.role, activeShoot.category, activeShoot.year]
                     .filter(Boolean)
@@ -336,7 +261,7 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
                       </span>
                     ))}
                 </p>
-                <h2 className="mt-2 font-[family-name:var(--font-display)] text-3xl font-semibold tracking-tight text-[var(--text-primary)] uppercase">
+                <h2 className="mt-1.5 font-[family-name:var(--font-display)] text-2xl font-semibold tracking-tight text-[var(--text-primary)] uppercase sm:text-3xl">
                   {activeShoot.title}
                 </h2>
               </div>
@@ -352,7 +277,7 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
               </button>
             </div>
 
-            <div className="space-y-8 p-6">
+            <div className="space-y-6 p-5 sm:p-6">
               {activeShoot.description ? (
                 <p className="max-w-3xl whitespace-pre-line text-sm leading-relaxed text-[var(--text-secondary)]">
                   {activeShoot.description}
@@ -360,11 +285,11 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
               ) : null}
 
               {activeShoot.videos.length > 0 ? (
-                <div className="space-y-6">
+                <div className="space-y-5">
                   {activeShoot.videos.map((video, idx) => (
                     <figure
                       key={video.id}
-                      className="border border-[var(--border-hairline)] bg-black"
+                      className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-black"
                     >
                       <video
                         ref={(el) => {
@@ -397,11 +322,11 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
                   <h3 className="text-xs font-medium tracking-[0.2em] text-[var(--text-secondary)] uppercase">
                     Supporting Stills
                   </h3>
-                  <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                     {activeShoot.photos.map((photo) => (
                       <figure
                         key={photo.id}
-                        className="border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
+                        className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]"
                       >
                         <img
                           src={photo.publicPath}
