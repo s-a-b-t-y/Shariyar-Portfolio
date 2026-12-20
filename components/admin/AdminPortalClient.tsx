@@ -114,6 +114,7 @@ export function AdminPortalClient() {
   // Setup, Login & Forgot Password form state
   const [formUsername, setFormUsername] = useState('');
   const [formPassword, setFormPassword] = useState('');
+  const [formConfirmPassword, setFormConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -418,6 +419,10 @@ export function AdminPortalClient() {
   async function handleSetupSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setAuthError(null);
+    if (formPassword !== formConfirmPassword) {
+      setAuthError('Passwords do not match. Please enter the same password in both fields.');
+      return;
+    }
     setAuthBusy(true);
     try {
       const res = await fetch('/api/admin/setup', {
@@ -458,6 +463,7 @@ export function AdminPortalClient() {
       setIssuedRecoveryKey(data.recoveryKey ?? null);
       setAuthState('authenticated');
       setFormPassword('');
+      setFormConfirmPassword('');
       setShowPassword(false);
     } catch {
       setAuthError('Could not reach the server to save your admin password. Please try again.');
@@ -1145,13 +1151,36 @@ export function AdminPortalClient() {
         setAuthState('unauthenticated');
         return;
       }
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        shoot?: Partial<AdminShootItem> & { slug: string };
+      };
       if (!res.ok || !data.ok) {
         setActionError(data.error || 'Could not save shoot details.');
         return;
       }
+      const savedTitle = data.shoot?.title ?? trimmedTitle;
+      const savedCategory = data.shoot?.category ?? editCategory.trim();
+      const savedYear = data.shoot?.year ?? editYear.trim();
+      const savedRole = data.shoot?.role ?? editRole.trim();
+      const savedDescription = data.shoot?.description ?? editDescription.trim();
+      setShoots((prev) =>
+        prev.map((item) =>
+          item.slug === slug
+            ? {
+                ...item,
+                title: savedTitle,
+                category: savedCategory,
+                year: savedYear,
+                role: savedRole,
+                description: savedDescription,
+              }
+            : item,
+        ),
+      );
       setEditingShootSlug(null);
-      setActionSuccess(`Saved changes to "${trimmedTitle}".`);
+      setActionSuccess(`Saved changes to "${savedTitle}".`);
       await loadInventory(authToken);
     } catch {
       setActionError('Network error while saving shoot details.');
@@ -1287,7 +1316,7 @@ export function AdminPortalClient() {
               </span>
               <div>
                 <p className="text-xs font-medium tracking-[0.18em] text-[var(--text-muted)] uppercase">
-                  First-Time Setup
+                  One-Time Setup
                 </p>
                 <h2 className="font-[family-name:var(--font-display)] text-2xl font-semibold text-[var(--text-primary)] uppercase">
                   Set Admin Password
@@ -1296,7 +1325,7 @@ export function AdminPortalClient() {
             </div>
 
             <p className="mt-4 text-sm leading-relaxed text-[var(--text-secondary)]">
-              Create your password to unlock Shoot video and Photography uploads. After saving, you&apos;ll get a one-time recovery key in case you ever forget it.
+              Create your admin password once. After saving, this setup page disappears permanently and this password will be required every time you sign in as Admin. You&apos;ll also receive a one-time recovery key.
             </p>
 
             <form onSubmit={handleSetupSubmit} className="mt-6 space-y-5">
@@ -1332,6 +1361,30 @@ export function AdminPortalClient() {
                 </div>
               </div>
 
+              <div>
+                <label
+                  htmlFor="admin-setup-confirm-password"
+                  className="block text-xs font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase"
+                >
+                  Confirm Password
+                </label>
+                <div className="relative mt-2">
+                  <input
+                    id="admin-setup-confirm-password"
+                    name="confirmPassword"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    value={formConfirmPassword}
+                    onChange={(e) => setFormConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your admin password"
+                    className="block w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] py-3 pr-4 pl-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
+                  />
+                </div>
+              </div>
+
               {authError ? (
                 <p
                   role="alert"
@@ -1346,7 +1399,7 @@ export function AdminPortalClient() {
                 disabled={authBusy}
                 className="btn-water btn-water--solid inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase backdrop-blur-xl backdrop-saturate-150 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span>{authBusy ? 'Saving Password...' : 'Save Admin Password'}</span>
+                <span>{authBusy ? 'Saving Password...' : 'Set Admin Password & Enter'}</span>
               </button>
             </form>
           </div>

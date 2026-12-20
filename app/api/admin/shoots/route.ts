@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAdminAuth } from '@/lib/admin-auth';
+import { requireAdminAuthAsync } from '@/lib/admin-auth';
 import {
   getBlobStorageMode,
   isBlobStorageEnabled,
@@ -11,7 +11,7 @@ import { listAdminShootsInventory } from '@/lib/shoot-admin';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  const auth = requireAdminAuth(request);
+  const auth = await requireAdminAuthAsync(request);
   if (!auth.ok) return auth.response;
 
   const localInventory = listAdminShootsInventory();

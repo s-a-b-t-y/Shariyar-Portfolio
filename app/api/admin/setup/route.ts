@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import {
   getClientIpAddress,
   isAdminAuthRateLimited,
-  issueAdminToken,
-  setupInitialAdminPassword,
+  issueAdminTokenAsync,
+  setupInitialAdminPasswordAsync,
 } from '@/lib/admin-auth';
 
 export const dynamic = 'force-dynamic';
@@ -25,12 +25,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = setupInitialAdminPassword(body.password);
+    const result = await setupInitialAdminPasswordAsync(body.password);
     if (!result.ok) {
       return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
     }
 
-    const token = issueAdminToken(result.username);
+    const token = await issueAdminTokenAsync(result.username);
     return NextResponse.json({
       ok: true,
       username: result.username,

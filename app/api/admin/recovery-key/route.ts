@@ -2,14 +2,14 @@ import { NextResponse } from 'next/server';
 import {
   getClientIpAddress,
   isAdminAuthRateLimited,
-  regenerateAdminRecoveryKey,
-  requireAdminAuth,
+  regenerateAdminRecoveryKeyAsync,
+  requireAdminAuthAsync,
 } from '@/lib/admin-auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
-  const auth = requireAdminAuth(request);
+  const auth = await requireAdminAuthAsync(request);
   if (!auth.ok) {
     return auth.response;
   }
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = regenerateAdminRecoveryKey(body.currentPassword);
+    const result = await regenerateAdminRecoveryKeyAsync(body.currentPassword);
     if (!result.ok) {
       return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
     }

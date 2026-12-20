@@ -1,6 +1,6 @@
 import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
-import { requireAdminAuth } from '@/lib/admin-auth';
+import { requireAdminAuthAsync } from '@/lib/admin-auth';
 import { saveAdminShootCoverImage } from '@/lib/shoot-admin';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ slug: string }> },
 ) {
-  const auth = requireAdminAuth(request);
+  const auth = await requireAdminAuthAsync(request);
   if (!auth.ok) return auth.response;
 
   const { slug } = await context.params;

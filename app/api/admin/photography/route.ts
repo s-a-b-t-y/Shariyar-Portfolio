@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAdminAuth } from '@/lib/admin-auth';
+import { requireAdminAuthAsync } from '@/lib/admin-auth';
 import {
   isBlobStorageEnabled,
   loadBlobManifest,
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 export async function GET(request: Request) {
-  const auth = requireAdminAuth(request);
+  const auth = await requireAdminAuthAsync(request);
   if (!auth.ok) return auth.response;
 
   const localPhotos = listAdminPhotographyInventory();

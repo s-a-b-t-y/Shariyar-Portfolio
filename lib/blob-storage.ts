@@ -19,11 +19,14 @@ import type {
 import { sanitizeMediaFilename, slugifyShootTitle } from './video-upload';
 
 export const BLOB_MANIFEST_PATHNAME = 'kts-catalog/manifest.json';
+const BLOB_MANIFEST_PREFIX = 'kts-catalog/manifest';
+const BLOB_MANIFEST_VERSIONED_PREFIX = 'kts-catalog/manifest-';
+const BLOB_MANIFEST_VERSIONED_RE = /^kts-catalog\/manifest-(\d+)-([a-f0-9]+)\.json$/;
 export const BLOB_MEDIA_PREFIX = 'kts-media/';
 export const BLOB_MAX_VIDEO_BYTES = 1024 * 1024 * 1024; // 1 GiB
 export const BLOB_MAX_IMAGE_BYTES = 50 * 1024 * 1024; // 50 MiB
 
-const BLOB_CACHE_TTL_MS = 5_000;
+const BLOB_CACHE_TTL_MS = 3_000;
 
 export interface BlobVideoEntry {
   id: string;
@@ -346,6 +349,22 @@ export function invalidateBlobManifestCache(): void {
   globalForBlobCache.__ktsBlobManifestCache = undefined;
 }
 
+function isManifestPathname(pathname: string): boolean {
+  return pathname === BLOB_MANIFEST_PATHNAME || BLOB_MANIFEST_VERSIONED_RE.test(pathname);
+}
+
+function getManifestSortTimestamp(blob: { pathname: string; uploadedAt: Date | string }): number {
+  const match = BLOB_MANIFEST_VERSIONED_RE.exec(blob.pathname);
+  if (match) {
+    const parsed = Number(match[1]);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const uploaded = blob.uploadedAt instanceof Date
+    ? blob.uploadedAt.getTime()
+    : Date.parse(String(blob.uploadedAt));
+  return Number.isFinite(uploaded) ? uploaded : 0;
+}
+
 export async function loadBlobManifest(options?: { bypassCache?: boolean }): Promise<BlobCatalogManifest> {
   if (!isBlobStorageEnabled()) {
     return { ...EMPTY_BLOB_MANIFEST };
@@ -363,12 +382,24 @@ export async function loadBlobManifest(options?: { bypassCache?: boolean }): Pro
   }
 
   try {
-    let manifestUrl = getBlobManifestDirectUrl();
+    let manifestUrl: string | null = null;
+
+    const listed = await list({ prefix: BLOB_MANIFEST_PREFIX, limit: 100 });
+    const candidates = listed.blobs.filter((b) => isManifestPathname(b.pathname));
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => {
+        const aVer = BLOB_MANIFEST_VERSIONED_RE.test(a.pathname) ? 1 : 0;
+        const bVer = BLOB_MANIFEST_VERSIONED_RE.test(b.pathname) ? 1 : 0;
+        if (aVer !== bVer) return bVer - aVer;
+        const diff = getManifestSortTimestamp(b) - getManifestSortTimestamp(a);
+        if (diff !== 0) return diff;
+        return b.pathname.localeCompare(a.pathname);
+      });
+      manifestUrl = candidates[0]?.url ?? null;
+    }
 
     if (!manifestUrl) {
-      const listed = await list({ prefix: BLOB_MANIFEST_PATHNAME, limit: 1 });
-      const exact = listed.blobs.find((b) => b.pathname === BLOB_MANIFEST_PATHNAME);
-      manifestUrl = exact?.url ?? null;
+      manifestUrl = getBlobManifestDirectUrl();
     }
 
     if (!manifestUrl) {
@@ -383,6 +414,10 @@ export async function loadBlobManifest(options?: { bypassCache?: boolean }): Pro
 
     const res = await fetch(`${manifestUrl}?t=${Date.now()}`, {
       cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache, no-store',
+        Pragma: 'no-cache',
+      },
     });
 
     if (res.status === 404) {
@@ -419,10 +454,14 @@ export async function saveBlobManifest(manifest: BlobCatalogManifest): Promise<B
     updatedAt: new Date().toISOString(),
   };
 
-  await put(BLOB_MANIFEST_PATHNAME, JSON.stringify(next, null, 2) + '\n', {
+  const versionedPathname = `${BLOB_MANIFEST_VERSIONED_PREFIX}${Date.now()}-${crypto
+    .randomBytes(4)
+    .toString('hex')}.json`;
+
+  await put(versionedPathname, JSON.stringify(next, null, 2) + '\n', {
     access: 'public',
     addRandomSuffix: false,
-    allowOverwrite: true,
+    allowOverwrite: false,
     contentType: 'application/json',
     cacheControlMaxAge: 0,
   });
@@ -432,6 +471,19 @@ export async function saveBlobManifest(manifest: BlobCatalogManifest): Promise<B
     fetchedAt: Date.now(),
     tokenFingerprint: getTokenFingerprint(),
   };
+
+  // Best-effort cleanup of superseded manifest blobs so only the latest remains
+  try {
+    const listed = await list({ prefix: BLOB_MANIFEST_PREFIX, limit: 100 });
+    const staleUrls = listed.blobs
+      .filter((b) => isManifestPathname(b.pathname) && b.pathname !== versionedPathname)
+      .map((b) => b.url);
+    if (staleUrls.length > 0) {
+      await del(staleUrls);
+    }
+  } catch {
+    // Non-fatal cleanup error; newest versioned manifest is already active
+  }
 
   return next;
 }
@@ -928,7 +980,14 @@ export async function updateBlobShoot(
     description?: unknown;
     published?: unknown;
   },
-): Promise<{ ok: true; updated: boolean }> {
+): Promise<{
+  ok: true;
+  updated: boolean;
+  shoot?: Pick<
+    BlobShootEntry,
+    'slug' | 'title' | 'category' | 'year' | 'role' | 'description' | 'published'
+  >;
+}> {
   if (!isBlobStorageEnabled()) return { ok: true, updated: false };
   const manifest = await loadBlobManifest({ bypassCache: true });
   const target = manifest.shoots.find((s) => s.slug === slug);
@@ -954,7 +1013,19 @@ export async function updateBlobShoot(
   }
 
   await saveBlobManifest(manifest);
-  return { ok: true, updated: true };
+  return {
+    ok: true,
+    updated: true,
+    shoot: {
+      slug: target.slug,
+      title: target.title,
+      category: target.category,
+      year: target.year,
+      role: target.role,
+      description: target.description,
+      published: target.published,
+    },
+  };
 }
 
 export async function deleteBlobShootOrVideo(

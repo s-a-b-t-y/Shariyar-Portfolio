@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-import { requireAdminAuth } from '@/lib/admin-auth';
+import { requireAdminAuthAsync } from '@/lib/admin-auth';
 import { initVideoUploadSession, type InitUploadRequestPayload } from '@/lib/video-upload';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
-  const auth = requireAdminAuth(request);
+  const auth = await requireAdminAuthAsync(request);
   if (!auth.ok) return auth.response;
 
   let body: InitUploadRequestPayload = {};

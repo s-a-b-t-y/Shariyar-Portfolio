@@ -1,6 +1,6 @@
 import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
-import { requireAdminAuth } from '@/lib/admin-auth';
+import { requireAdminAuthAsync } from '@/lib/admin-auth';
 import {
   deleteBlobShootOrVideo,
   isBlobStorageEnabled,
@@ -19,7 +19,7 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ slug: string }> },
 ) {
-  const auth = requireAdminAuth(request);
+  const auth = await requireAdminAuthAsync(request);
   if (!auth.ok) return auth.response;
 
   const { slug } = await context.params;
@@ -31,9 +31,21 @@ export async function PATCH(
   }
 
   try {
-    const blobRes = isBlobStorageEnabled() ? await updateBlobShoot(slug, body) : { updated: false };
+    if (isBlobStorageEnabled()) {
+      const blobRes = await updateBlobShoot(slug, body);
+      if (blobRes.updated) {
+        try {
+          revalidatePath('/');
+          revalidatePath('/shoot');
+        } catch {
+          // Ignore revalidation errors
+        }
+        return NextResponse.json({ ok: true, shoot: blobRes.shoot });
+      }
+    }
+
     const result = updateAdminShootMetadata(slug, body);
-    if (!blobRes.updated && !result.ok) {
+    if (!result.ok) {
       return NextResponse.json(
         { ok: false, error: result.error },
         { status: result.status },
@@ -60,7 +72,7 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ slug: string }> },
 ) {
-  const auth = requireAdminAuth(request);
+  const auth = await requireAdminAuthAsync(request);
   if (!auth.ok) return auth.response;
 
   const { slug } = await context.params;

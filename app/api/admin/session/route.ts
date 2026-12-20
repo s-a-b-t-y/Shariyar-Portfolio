@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import {
   extractBearerToken,
-  getAdminCredentialState,
-  verifyAdminToken,
+  getAdminCredentialStateAsync,
+  verifyAdminTokenAsync,
 } from '@/lib/admin-auth';
 import { getBlobStorageMode } from '@/lib/blob-storage';
 
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   const storageMode = getBlobStorageMode();
-  const state = getAdminCredentialState();
+  const state = await getAdminCredentialStateAsync();
   if (state.mode === 'unclaimed') {
     return NextResponse.json({
       ok: true,
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
   }
 
   const token = extractBearerToken(request);
-  const claims = token ? verifyAdminToken(token) : null;
+  const claims = token ? await verifyAdminTokenAsync(token) : null;
 
   if (!claims) {
     return NextResponse.json({

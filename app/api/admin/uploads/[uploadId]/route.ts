@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAdminAuth } from '@/lib/admin-auth';
+import { requireAdminAuthAsync } from '@/lib/admin-auth';
 import { abortVideoUpload, appendVideoUploadChunk } from '@/lib/video-upload';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +9,7 @@ export async function PUT(
   request: Request,
   context: { params: Promise<{ uploadId: string }> },
 ) {
-  const auth = requireAdminAuth(request);
+  const auth = await requireAdminAuthAsync(request);
   if (!auth.ok) return auth.response;
 
   const { uploadId } = await context.params;
@@ -51,7 +51,7 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ uploadId: string }> },
 ) {
-  const auth = requireAdminAuth(request);
+  const auth = await requireAdminAuthAsync(request);
   if (!auth.ok) return auth.response;
 
   const { uploadId } = await context.params;

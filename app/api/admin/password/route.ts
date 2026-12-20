@@ -1,16 +1,16 @@
 import { NextResponse } from 'next/server';
 import {
-  changeAdminPassword,
+  changeAdminPasswordAsync,
   getClientIpAddress,
   isAdminAuthRateLimited,
-  issueAdminToken,
-  requireAdminAuth,
+  issueAdminTokenAsync,
+  requireAdminAuthAsync,
 } from '@/lib/admin-auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
-  const auth = requireAdminAuth(request);
+  const auth = await requireAdminAuthAsync(request);
   if (!auth.ok) {
     return auth.response;
   }
@@ -31,12 +31,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = changeAdminPassword(body.currentPassword, body.newPassword);
+    const result = await changeAdminPasswordAsync(body.currentPassword, body.newPassword);
     if (!result.ok) {
       return NextResponse.json({ ok: false, error: result.error }, { status: result.status });
     }
 
-    const token = issueAdminToken(result.username);
+    const token = await issueAdminTokenAsync(result.username);
     return NextResponse.json({
       ok: true,
       username: result.username,

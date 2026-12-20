@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { NextResponse } from 'next/server';
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
-import { requireAdminAuth } from '@/lib/admin-auth';
+import { requireAdminAuthAsync } from '@/lib/admin-auth';
 import {
   BLOB_MAX_IMAGE_BYTES,
   BLOB_MAX_VIDEO_BYTES,
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   // Only mint client upload tokens for authenticated admins.
   // Webhook callbacks (blob.upload-completed) are cryptographically verified by handleUpload().
   if (body.type === 'blob.generate-client-token') {
-    const auth = requireAdminAuth(request);
+    const auth = await requireAdminAuthAsync(request);
     if (!auth.ok) return auth.response;
   }
 
