@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { getAvailablePhotography, getSiteSettings } from '@/lib/db/queries';
+import { getAvailablePhotographyAsync, getSiteSettings } from '@/lib/db/queries';
 import { PhotographyGalleryClient } from '@/components/portfolio/PhotographyGalleryClient';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +13,7 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function PhotographyPage() {
-  const photos = getAvailablePhotography();
+export default async function PhotographyPage() {
+  const photos = await getAvailablePhotographyAsync();
   return <PhotographyGalleryClient initialPhotos={photos} />;
 }

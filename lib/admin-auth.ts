@@ -478,17 +478,28 @@ export function resetAdminPasswordWithRecoveryKey(
 
   const rawKey = recoveryKeyInput.trim();
   const normalizedInput = normalizeRecoveryKey(rawKey);
-  const envResetKey = (options?.env ?? process.env).ADMIN_RESET_KEY?.trim() ?? '';
+  const rawEnvResetKey = ((options?.env ?? process.env).ADMIN_RESET_KEY ?? '').trim();
+  const envResetKey = rawEnvResetKey.replace(/^(['"])(.*)\1$/, '$2').trim();
+  const normalizedEnvReset = normalizeRecoveryKey(envResetKey);
 
   const matchesEnvReset =
-    envResetKey.length > 0 && constantTimeEqualStrings(rawKey, envResetKey);
+    envResetKey.length > 0 &&
+    (constantTimeEqualStrings(rawKey, envResetKey) ||
+      (normalizedEnvReset.length >= 12 &&
+        normalizedInput.length >= 12 &&
+        constantTimeEqualStrings(normalizedInput, normalizedEnvReset)));
   const matchesStoredRecovery =
     Boolean(claimed.recoveryKeyHash) &&
     normalizedInput.length >= 12 &&
     verifyPasswordScrypt(normalizedInput, claimed.recoveryKeyHash!);
 
   if (!matchesEnvReset && !matchesStoredRecovery) {
-    return { ok: false, status: 401, error: 'Invalid recovery key.' };
+    return {
+      ok: false,
+      status: 401,
+      error:
+        'Invalid recovery key. If you are using ADMIN_RESET_KEY, make sure it is saved in this deployment’s environment variables and redeployed.',
+    };
   }
 
   const nextRecoveryKey = generateRecoveryKey();

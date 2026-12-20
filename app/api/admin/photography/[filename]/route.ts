@@ -2,6 +2,11 @@ import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { requireAdminAuth } from '@/lib/admin-auth';
 import {
+  deleteBlobPhotography,
+  isBlobStorageEnabled,
+  updateBlobPhotography,
+} from '@/lib/blob-storage';
+import {
   deleteAdminPhotographyItem,
   updateAdminPhotographyItem,
   type PhotographyUpdatePatch,
@@ -33,6 +38,19 @@ export async function PATCH(
   }
 
   try {
+    if (isBlobStorageEnabled()) {
+      const blobRes = await updateBlobPhotography(decoded, body);
+      if (blobRes.handled) {
+        try {
+          revalidatePath('/');
+          revalidatePath('/photography');
+        } catch {
+          // Ignore revalidation errors
+        }
+        return NextResponse.json({ ok: true, photo: blobRes.photo });
+      }
+    }
+
     const result = updateAdminPhotographyItem(decoded, body);
     if (!result.ok) {
       return NextResponse.json(
@@ -41,8 +59,12 @@ export async function PATCH(
       );
     }
 
-    revalidatePath('/');
-    revalidatePath('/photography');
+    try {
+      revalidatePath('/');
+      revalidatePath('/photography');
+    } catch {
+      // Ignore revalidation errors
+    }
     return NextResponse.json({ ok: true, photo: result.photo });
   } catch (error) {
     console.error('Photography update error:', error);
@@ -69,6 +91,19 @@ export async function DELETE(
   }
 
   try {
+    if (isBlobStorageEnabled()) {
+      const blobRes = await deleteBlobPhotography(decoded);
+      if (blobRes.handled) {
+        try {
+          revalidatePath('/');
+          revalidatePath('/photography');
+        } catch {
+          // Ignore revalidation errors
+        }
+        return NextResponse.json({ ok: true });
+      }
+    }
+
     const result = await deleteAdminPhotographyItem(decoded);
     if (!result.ok) {
       return NextResponse.json(
@@ -77,8 +112,12 @@ export async function DELETE(
       );
     }
 
-    revalidatePath('/');
-    revalidatePath('/photography');
+    try {
+      revalidatePath('/');
+      revalidatePath('/photography');
+    } catch {
+      // Ignore revalidation errors
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('Photography delete error:', error);

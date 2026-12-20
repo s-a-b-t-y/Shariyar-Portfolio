@@ -230,3 +230,44 @@ test('configured environment password overrides claimed fallback credentials (ev
     fs.rmSync(tmpData, { recursive: true, force: true });
   }
 });
+
+test('ADMIN_RESET_KEY resets claimed password even with wrapping quotes or normalized spacing/case', () => {
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'kts-admin-env-reset-'));
+  const secret = crypto.randomBytes(32);
+
+  try {
+    const claimed = setupInitialAdminPassword('OriginalPass#1', { dataDir: tmpData, env: {} });
+    assert.equal(claimed.ok, true);
+
+    const oldToken = issueAdminToken('admin', {
+      dataDir: tmpData,
+      env: {},
+      sessionSecret: secret,
+    });
+
+    const env = {
+      ADMIN_RESET_KEY: '"KTS-RESET-WN2J-VHZB-FA5D-7XQW"',
+    };
+
+    const bad = resetAdminPasswordWithRecoveryKey('KTS-RESET-WRONG-0000-0000', 'NewPass#2', {
+      dataDir: tmpData,
+      env,
+    });
+    assert.equal(bad.ok, false);
+    if (!bad.ok) assert.equal(bad.status, 401);
+
+    const ok = resetAdminPasswordWithRecoveryKey('kts reset wn2j vhzb fa5d 7xqw', 'NewPass#2', {
+      dataDir: tmpData,
+      env,
+    });
+    assert.equal(ok.ok, true);
+    assert.equal(verifyAdminPassword('NewPass#2', { dataDir: tmpData, env }).ok, true);
+    assert.equal(
+      verifyAdminToken(oldToken, { dataDir: tmpData, env, sessionSecret: secret }),
+      null,
+    );
+  } finally {
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+});
+

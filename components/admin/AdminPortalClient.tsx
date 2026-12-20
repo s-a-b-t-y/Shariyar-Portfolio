@@ -27,12 +27,37 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { upload as uploadToVercelBlob } from '@vercel/blob/client';
 import { formatByteSize, toStreamableMediaSrc } from '@/lib/media/media-url';
 import { VIDEO_ACCEPT_ATTR } from '@/lib/media/constants';
 import {
   AdminPhotographyPanel,
   type AdminPhotographyItem,
 } from './AdminPhotographyPanel';
+
+function sanitizeBlobClientFilename(rawName: string, fallbackExt: string): string {
+  const base = rawName.split(/[\\/]/).pop() ?? '';
+  const dotIdx = base.lastIndexOf('.');
+  const rawExt = dotIdx > 0 ? base.slice(dotIdx).toLowerCase() : fallbackExt;
+  const stem = (dotIdx > 0 ? base.slice(0, dotIdx) : base)
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 100);
+  return `${stem || `media-${Date.now()}`}${rawExt}`;
+}
+
+function slugifyClientShootTitle(input: string): string {
+  return (
+    input
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 80)
+      .replace(/-+$/g, '') || 'shoot-video'
+  );
+}
 
 type AuthViewState = 'loading' | 'unclaimed' | 'unauthenticated' | 'authenticated';
 
@@ -82,6 +107,7 @@ export function AdminPortalClient() {
   const [authState, setAuthState] = useState<AuthViewState>('loading');
   const [credentialMode, setCredentialMode] = useState<'env' | 'claimed' | 'unclaimed'>('unclaimed');
   const [hasRecoveryKey, setHasRecoveryKey] = useState(false);
+  const [storageMode, setStorageMode] = useState<'blob' | 'local'>('local');
 
   // Setup, Login & Forgot Password form state
   const [formPassword, setFormPassword] = useState('');
@@ -157,9 +183,13 @@ export function AdminPortalClient() {
         mode?: 'env' | 'claimed' | 'unclaimed';
         status?: AuthViewState;
         hasRecoveryKey?: boolean;
+        storageMode?: 'blob' | 'local';
       };
       if (data.mode) {
         setCredentialMode(data.mode);
+      }
+      if (data.storageMode === 'blob' || data.storageMode === 'local') {
+        setStorageMode(data.storageMode);
       }
       setHasRecoveryKey(Boolean(data.hasRecoveryKey));
       if (data.status === 'unclaimed') {
@@ -224,6 +254,7 @@ export function AdminPortalClient() {
       }
       const data = (await res.json()) as {
         ok?: boolean;
+        storageMode?: 'blob' | 'local';
         showreel?: AdminShowreelItem | null;
         shoots?: AdminShootItem[];
         error?: string;
@@ -231,6 +262,9 @@ export function AdminPortalClient() {
       if (!res.ok || !data.ok) {
         setActionError(data.error || 'Could not load shoot inventory.');
         return;
+      }
+      if (data.storageMode === 'blob' || data.storageMode === 'local') {
+        setStorageMode(data.storageMode);
       }
       const nextShoots = data.shoots ?? [];
       setShowreel(data.showreel ?? null);
@@ -254,10 +288,14 @@ export function AdminPortalClient() {
         mode?: 'env' | 'claimed' | 'unclaimed';
         status?: AuthViewState;
         hasRecoveryKey?: boolean;
+        storageMode?: 'blob' | 'local';
       }) => {
         if (!active) return;
         if (data.mode) {
           setCredentialMode(data.mode);
+        }
+        if (data.storageMode === 'blob' || data.storageMode === 'local') {
+          setStorageMode(data.storageMode);
         }
         setHasRecoveryKey(Boolean(data.hasRecoveryKey));
         if (data.status === 'unclaimed') {
@@ -297,6 +335,7 @@ export function AdminPortalClient() {
         }
         const data = (await res.json()) as {
           ok?: boolean;
+          storageMode?: 'blob' | 'local';
           showreel?: AdminShowreelItem | null;
           shoots?: AdminShootItem[];
           error?: string;
@@ -305,6 +344,9 @@ export function AdminPortalClient() {
         if (!res.ok || !data.ok) {
           setActionError(data.error || 'Could not load shoot inventory.');
           return;
+        }
+        if (data.storageMode === 'blob' || data.storageMode === 'local') {
+          setStorageMode(data.storageMode);
         }
         const nextShoots = data.shoots ?? [];
         setShowreel(data.showreel ?? null);
@@ -647,6 +689,158 @@ export function AdminPortalClient() {
     });
 
     try {
+      if (storageMode === 'blob') {
+        const safeVideoName = sanitizeBlobClientFilename(selectedVideoFile.name, '.mp4');
+        const resolvedSlug =
+          targetType === 'shoot'
+            ? shootMode === 'append'
+              ? selectedExistingSlug
+              : slugifyClientShootTitle(projectTitle.trim())
+            : '';
+        const blobPathname =
+          targetType === 'showreel'
+            ? `kts-media/showreel/${safeVideoName}`
+            : `kts-media/shoot/${resolvedSlug}/videos/${safeVideoName}`;
+
+        const uploadedBlob = await uploadToVercelBlob(blobPathname, selectedVideoFile, {
+          access: 'public',
+          multipart: true,
+          handleUploadUrl: '/api/admin/blob/token',
+          clientPayload: JSON.stringify({ kind: 'video' }),
+          headers: { Authorization: `Bearer ${authToken}` },
+          abortSignal: controller.signal,
+          onUploadProgress: (progress) => {
+            setUploadProgress({
+              uploadId: null,
+              filename: selectedVideoFile.name,
+              bytesUploaded: progress.loaded,
+              totalBytes: progress.total || totalBytes,
+              chunkIndex: Math.min(totalChunks, Math.max(1, Math.ceil((progress.loaded || 0) / CLIENT_CHUNK_SIZE))),
+              totalChunks,
+              phase: 'uploading',
+            });
+          },
+        });
+
+        setUploadProgress({
+          uploadId: null,
+          filename: selectedVideoFile.name,
+          bytesUploaded: totalBytes,
+          totalBytes,
+          chunkIndex: totalChunks,
+          totalChunks,
+          phase: 'finalizing',
+        });
+
+        const commitRes = await fetch('/api/admin/blob/commit', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            targetType,
+            url: uploadedBlob.url,
+            pathname: uploadedBlob.pathname,
+            filename: safeVideoName,
+            sizeBytes: totalBytes,
+            shootMode: targetType === 'shoot' ? shootMode : undefined,
+            shootSlug: targetType === 'shoot' && shootMode === 'append' ? selectedExistingSlug : resolvedSlug || undefined,
+            title: targetType === 'shoot' && shootMode === 'create' ? projectTitle.trim() : undefined,
+            category: targetType === 'shoot' && shootMode === 'create' ? projectCategory.trim() : undefined,
+            year: targetType === 'shoot' && shootMode === 'create' ? projectYear.trim() : undefined,
+            role: targetType === 'shoot' && shootMode === 'create' ? projectRole.trim() : undefined,
+            description:
+              targetType === 'shoot' && shootMode === 'create'
+                ? projectDescription.trim()
+                : undefined,
+            caption: videoCaption.trim(),
+          }),
+        });
+
+        const commitData = (await commitRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          targetType?: 'shoot' | 'showreel';
+          slug?: string | null;
+          filename?: string;
+          error?: string;
+        };
+
+        if (commitRes.status === 401) {
+          setAuthToken(null);
+          setAuthState('unauthenticated');
+          setUploadProgress(null);
+          return;
+        }
+        if (!commitRes.ok || !commitData.ok) {
+          throw new Error(commitData.error || 'Could not publish uploaded video.');
+        }
+
+        if (commitData.targetType === 'shoot' && commitData.slug && selectedCoverFile) {
+          setUploadProgress({
+            uploadId: null,
+            filename: selectedCoverFile.name,
+            bytesUploaded: totalBytes,
+            totalBytes,
+            chunkIndex: totalChunks,
+            totalChunks,
+            phase: 'cover',
+          });
+          const safeCoverName = sanitizeBlobClientFilename(selectedCoverFile.name, '.jpg');
+          const coverBlob = await uploadToVercelBlob(
+            `kts-media/shoot/${commitData.slug}/posters/${safeCoverName}`,
+            selectedCoverFile,
+            {
+              access: 'public',
+              handleUploadUrl: '/api/admin/blob/token',
+              clientPayload: JSON.stringify({ kind: 'image' }),
+              headers: { Authorization: `Bearer ${authToken}` },
+              abortSignal: controller.signal,
+            },
+          );
+          await fetch('/api/admin/blob/commit', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${authToken}`,
+            },
+            signal: controller.signal,
+            body: JSON.stringify({
+              targetType: 'cover',
+              shootSlug: commitData.slug,
+              url: coverBlob.url,
+              pathname: coverBlob.pathname,
+              filename: safeCoverName,
+              sizeBytes: selectedCoverFile.size,
+            }),
+          });
+        }
+
+        activeUploadIdRef.current = null;
+        setUploadProgress(null);
+        setUploadSuccess({
+          message:
+            commitData.targetType === 'showreel'
+              ? `Showreel video "${commitData.filename || safeVideoName}" published to the Shoot page.`
+              : `Video "${commitData.filename || safeVideoName}" published to Shoot project.`,
+          slug: commitData.slug ?? null,
+        });
+
+        setSelectedVideoFile(null);
+        setSelectedCoverFile(null);
+        setVideoCaption('');
+        if (targetType === 'shoot' && shootMode === 'create') {
+          setProjectTitle('');
+          setProjectDescription('');
+        }
+        if (videoInputRef.current) videoInputRef.current.value = '';
+        if (coverInputRef.current) coverInputRef.current.value = '';
+
+        await loadInventory(authToken);
+        return;
+      }
+
       const initRes = await fetch('/api/admin/uploads/init', {
         method: 'POST',
         headers: {
@@ -826,7 +1020,11 @@ export function AdminPortalClient() {
 
       await loadInventory(authToken);
     } catch (error) {
-      if ((error as Error).name === 'AbortError') {
+      if (
+        controller.signal.aborted ||
+        (error as Error).name === 'AbortError' ||
+        (error as Error).name === 'BlobRequestAbortedError'
+      ) {
         return;
       }
       const orphanId = activeUploadIdRef.current;
@@ -1500,6 +1698,7 @@ export function AdminPortalClient() {
             {studioTab === 'photography' && authToken ? (
               <AdminPhotographyPanel
                 authToken={authToken}
+                storageMode={storageMode}
                 photos={photos}
                 loading={photosLoading}
                 onUnauthorized={() => {

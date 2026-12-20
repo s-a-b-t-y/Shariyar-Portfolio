@@ -4,10 +4,12 @@ import {
   getAdminCredentialState,
   verifyAdminToken,
 } from '@/lib/admin-auth';
+import { getBlobStorageMode } from '@/lib/blob-storage';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
+  const storageMode = getBlobStorageMode();
   const state = getAdminCredentialState();
   if (state.mode === 'unclaimed') {
     return NextResponse.json({
@@ -17,6 +19,7 @@ export async function GET(request: Request) {
       authenticated: false,
       username: null,
       hasRecoveryKey: false,
+      storageMode,
     });
   }
 
@@ -31,6 +34,7 @@ export async function GET(request: Request) {
       authenticated: false,
       username: null,
       hasRecoveryKey: state.hasRecoveryKey,
+      storageMode,
     });
   }
 
@@ -41,5 +45,6 @@ export async function GET(request: Request) {
     authenticated: true,
     username: claims.sub,
     hasRecoveryKey: state.hasRecoveryKey,
+    storageMode,
   });
 }

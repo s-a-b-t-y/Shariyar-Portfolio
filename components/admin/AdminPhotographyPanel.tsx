@@ -14,8 +14,20 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { upload as uploadToVercelBlob } from '@vercel/blob/client';
 import { formatByteSize, toStreamableMediaSrc } from '@/lib/media/media-url';
 import { PHOTOGRAPHY_SERIES_OPTIONS } from '@/lib/photography-projects';
+
+function sanitizeBlobClientPhotoName(rawName: string): string {
+  const base = rawName.split(/[\\/]/).pop() ?? '';
+  const dotIdx = base.lastIndexOf('.');
+  const rawExt = dotIdx > 0 ? base.slice(dotIdx).toLowerCase() : '.jpg';
+  const stem = (dotIdx > 0 ? base.slice(0, dotIdx) : base)
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 100);
+  return `${stem || `photo-${Date.now()}`}${rawExt}`;
+}
 
 export interface AdminPhotographyItem {
   filename: string;
@@ -40,6 +52,7 @@ interface PhotoUploadProgressState {
 
 interface AdminPhotographyPanelProps {
   authToken: string;
+  storageMode: 'blob' | 'local';
   photos: AdminPhotographyItem[];
   loading: boolean;
   onUnauthorized: () => void;
@@ -50,6 +63,7 @@ const CLIENT_CHUNK_SIZE = 2 * 1024 * 1024; // 2 MiB chunks
 
 export function AdminPhotographyPanel({
   authToken,
+  storageMode,
   photos,
   loading,
   onUnauthorized,
@@ -147,6 +161,88 @@ export function AdminPhotographyPanel({
     });
 
     try {
+      if (storageMode === 'blob') {
+        const safePhotoName = sanitizeBlobClientPhotoName(selectedFile.name);
+        const uploadedBlob = await uploadToVercelBlob(
+          `kts-media/photography/${safePhotoName}`,
+          selectedFile,
+          {
+            access: 'public',
+            handleUploadUrl: '/api/admin/blob/token',
+            clientPayload: JSON.stringify({ kind: 'image' }),
+            headers: { Authorization: `Bearer ${authToken}` },
+            abortSignal: controller.signal,
+            onUploadProgress: (progress) => {
+              setUploadProgress({
+                uploadId: null,
+                filename: selectedFile.name,
+                bytesUploaded: progress.loaded,
+                totalBytes: progress.total || totalBytes,
+                chunkIndex: Math.min(totalChunks, Math.max(1, Math.ceil((progress.loaded || 0) / CLIENT_CHUNK_SIZE))),
+                totalChunks,
+                phase: 'uploading',
+              });
+            },
+          },
+        );
+
+        setUploadProgress({
+          uploadId: null,
+          filename: selectedFile.name,
+          bytesUploaded: totalBytes,
+          totalBytes,
+          chunkIndex: totalChunks,
+          totalChunks,
+          phase: 'finalizing',
+        });
+
+        const commitRes = await fetch('/api/admin/blob/commit', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            targetType: 'photography',
+            url: uploadedBlob.url,
+            pathname: uploadedBlob.pathname,
+            filename: safePhotoName,
+            sizeBytes: totalBytes,
+            title: photoTitle.trim(),
+            category: photoSeries,
+            description: photoDescription.trim(),
+          }),
+        });
+
+        if (commitRes.status === 401) {
+          setUploadProgress(null);
+          onUnauthorized();
+          return;
+        }
+        const commitData = (await commitRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          filename?: string;
+          error?: string;
+        };
+        if (!commitRes.ok || !commitData.ok) {
+          throw new Error(commitData.error || 'Could not publish uploaded photo.');
+        }
+
+        activeUploadIdRef.current = null;
+        setUploadProgress(null);
+        setUploadSuccess({
+          message: `Photo "${photoTitle.trim()}" published to the Photography page.`,
+          filename: commitData.filename || safePhotoName,
+        });
+        setPhotoTitle('');
+        setPhotoDescription('');
+        setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        await onReloadPhotos();
+        return;
+      }
+
       const initRes = await fetch('/api/admin/uploads/init', {
         method: 'POST',
         headers: {
@@ -268,7 +364,11 @@ export function AdminPhotographyPanel({
 
       await onReloadPhotos();
     } catch (error) {
-      if ((error as Error).name === 'AbortError') {
+      if (
+        controller.signal.aborted ||
+        (error as Error).name === 'AbortError' ||
+        (error as Error).name === 'BlobRequestAbortedError'
+      ) {
         return;
       }
       const orphanId = activeUploadIdRef.current;

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { getPortfolioCatalog, getSiteSettings } from '@/lib/db/queries';
+import { getPortfolioCatalogAsync, getSiteSettings } from '@/lib/db/queries';
 import { ShootGalleryClient } from '@/components/portfolio/ShootGalleryClient';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +13,7 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function ShootPage() {
-  const catalog = getPortfolioCatalog();
+export default async function ShootPage() {
+  const catalog = await getPortfolioCatalogAsync();
   return <ShootGalleryClient initialCatalog={catalog} />;
 }

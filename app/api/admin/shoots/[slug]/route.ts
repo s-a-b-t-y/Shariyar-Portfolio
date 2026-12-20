@@ -2,6 +2,11 @@ import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { requireAdminAuth } from '@/lib/admin-auth';
 import {
+  deleteBlobShootOrVideo,
+  isBlobStorageEnabled,
+  updateBlobShoot,
+} from '@/lib/blob-storage';
+import {
   deleteAdminShootOrVideo,
   updateAdminShootMetadata,
   type ShootUpdatePatch,
@@ -26,16 +31,21 @@ export async function PATCH(
   }
 
   try {
+    const blobRes = isBlobStorageEnabled() ? await updateBlobShoot(slug, body) : { updated: false };
     const result = updateAdminShootMetadata(slug, body);
-    if (!result.ok) {
+    if (!blobRes.updated && !result.ok) {
       return NextResponse.json(
         { ok: false, error: result.error },
         { status: result.status },
       );
     }
 
-    revalidatePath('/');
-    revalidatePath('/shoot');
+    try {
+      revalidatePath('/');
+      revalidatePath('/shoot');
+    } catch {
+      // Ignore revalidation errors
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('Shoot update error:', error);
@@ -57,6 +67,19 @@ export async function DELETE(
   const videoFilename = new URL(request.url).searchParams.get('video');
 
   try {
+    if (isBlobStorageEnabled()) {
+      const blobRes = await deleteBlobShootOrVideo(slug, videoFilename);
+      if (blobRes.handled) {
+        try {
+          revalidatePath('/');
+          revalidatePath('/shoot');
+        } catch {
+          // Ignore revalidation errors
+        }
+        return NextResponse.json({ ok: true });
+      }
+    }
+
     const result = await deleteAdminShootOrVideo(slug, videoFilename);
     if (!result.ok) {
       return NextResponse.json(
@@ -65,8 +88,12 @@ export async function DELETE(
       );
     }
 
-    revalidatePath('/');
-    revalidatePath('/shoot');
+    try {
+      revalidatePath('/');
+      revalidatePath('/shoot');
+    } catch {
+      // Ignore revalidation errors
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('Shoot delete error:', error);
