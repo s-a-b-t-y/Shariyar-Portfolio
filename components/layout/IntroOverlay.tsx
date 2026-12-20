@@ -7,6 +7,7 @@ import {
   hasSeenIntroSession,
   markIntroSessionSeen,
 } from '@/lib/intro-loader';
+import { BrandLogo } from './BrandLogo';
 
 interface IntroOverlayProps {
   siteName: string;
@@ -101,11 +102,11 @@ export function IntroOverlay({ siteName, logoPath }: IntroOverlayProps) {
         <div className="intro-reveal-anim flex flex-col items-center">
           {effectiveLogo && !logoError ? (
             <div className="relative inline-flex items-center justify-center overflow-hidden px-3 py-2">
-              <img
+              <BrandLogo
                 src={effectiveLogo}
                 alt={effectiveName}
-                referrerPolicy="no-referrer"
-                onError={() => setLogoError(true)}
+                priority
+                onAllFailed={() => setLogoError(true)}
                 className="relative z-10 h-20 w-auto object-contain sm:h-24"
               />
               <span

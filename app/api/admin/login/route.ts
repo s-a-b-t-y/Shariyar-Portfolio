@@ -17,15 +17,15 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { password?: unknown } = {};
+  let body: { username?: unknown; password?: unknown } = {};
   try {
-    body = (await request.json()) as { password?: unknown };
+    body = (await request.json()) as { username?: unknown; password?: unknown };
   } catch {
     return NextResponse.json({ ok: false, error: 'Invalid JSON body.' }, { status: 400 });
   }
 
   try {
-    const verified = verifyAdminPassword(body.password);
+    const verified = verifyAdminPassword(body.password, undefined, body.username);
     if (!verified.ok) {
       return NextResponse.json({ ok: false, error: verified.error }, { status: verified.status });
     }

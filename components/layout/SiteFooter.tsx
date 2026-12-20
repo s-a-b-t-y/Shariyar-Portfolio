@@ -6,6 +6,7 @@ import { ArrowUpRight } from 'lucide-react';
 import type { SiteSettingsView } from '@/lib/portfolio-types';
 import { useFirebasePortfolio } from '@/components/firebase/FirebaseProvider';
 import { NAV_ITEMS } from './SiteHeader';
+import { BrandLogo } from './BrandLogo';
 
 interface SiteFooterProps {
   site: SiteSettingsView;
@@ -34,10 +35,9 @@ export function SiteFooter({ site }: SiteFooterProps) {
               className="inline-flex flex-col items-center gap-2.5 font-[family-name:var(--font-display)] text-sm font-semibold tracking-[0.04em] text-[var(--text-primary)] uppercase transition-opacity hover:opacity-80 sm:flex-row sm:gap-3 sm:text-lg"
             >
               {effectiveLogo ? (
-                <img
+                <BrandLogo
                   src={effectiveLogo}
-                  alt={effectiveName ? `${effectiveName} logo` : 'Brand logo'}
-                  referrerPolicy="no-referrer"
+                  alt=""
                   className="h-6 w-auto shrink-0 object-contain"
                 />
               ) : null}

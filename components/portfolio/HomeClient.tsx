@@ -16,6 +16,7 @@ import { CinematicReveal } from '@/components/ui/CinematicReveal';
 import { ParallaxFrame } from '@/components/ui/ParallaxFrame';
 import { mergeShootLists, toStreamableMediaSrc } from '@/lib/media/media-url';
 import { parsePhotographyProject } from '@/lib/photography-projects';
+import { BrandLogo } from '@/components/layout/BrandLogo';
 
 interface HomeClientProps {
   initialCatalog: PortfolioCatalogData;
@@ -416,10 +417,9 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                   </p>
                   <div className="flex flex-1 items-center justify-center py-8">
                     {site.logoPath ? (
-                      <img
+                      <BrandLogo
                         src={site.logoPath}
                         alt={site.siteName ? `${site.siteName} monogram` : 'Monogram'}
-                        referrerPolicy="no-referrer"
                         className="h-20 w-auto object-contain opacity-90 sm:h-24"
                       />
                     ) : (
@@ -813,11 +813,9 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
         <div className="mx-auto max-w-[1360px] px-5 py-16 sm:px-6 md:px-10 lg:py-24">
           <CinematicReveal className="surface-panel-matte relative overflow-hidden px-6 py-14 text-center sm:px-12 md:py-20">
             {site.logoPath ? (
-              <img
+              <BrandLogo
                 src={site.logoPath}
                 alt=""
-                aria-hidden="true"
-                referrerPolicy="no-referrer"
                 className="mx-auto mb-6 h-10 w-auto object-contain opacity-85"
               />
             ) : null}

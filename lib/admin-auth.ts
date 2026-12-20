@@ -121,6 +121,11 @@ export function constantTimeEqualStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(digestA, digestB);
 }
 
+function stripEnvQuotes(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.replace(/^(['"])(.*)\1$/, '$2').trim();
+}
+
 export function verifyPasswordScrypt(password: string, storedHash: string): boolean {
   const parts = storedHash.split(':');
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
@@ -205,9 +210,10 @@ function getActiveTokenVersion(options?: AdminAuthOptions): number | string | nu
   const env = options?.env ?? process.env;
   const state = getAdminCredentialState(options);
   if (state.mode === 'env') {
-    const envPassHash = env.ADMIN_PASSWORD_HASH?.trim() ?? '';
-    const envPassPlain = env.ADMIN_PASSWORD ?? '';
-    const source = envPassHash.startsWith('scrypt:') ? envPassHash : envPassPlain;
+    const envPassHash = stripEnvQuotes(env.ADMIN_PASSWORD_HASH ?? '');
+    const envPassPlain = stripEnvQuotes(env.ADMIN_PASSWORD ?? '');
+    const passSource = envPassHash.startsWith('scrypt:') ? envPassHash : envPassPlain;
+    const source = `${state.configuredUsername ?? ''}\0${passSource}`;
     return crypto
       .createHmac('sha256', getSessionSecret(options))
       .update(source, 'utf8')
@@ -225,18 +231,20 @@ export function getAdminCredentialState(options?: AdminAuthOptions): {
   mode: AdminCredentialMode;
   configuredUsername: string | null;
   hasRecoveryKey: boolean;
+  requiresUsername: boolean;
 } {
   const env = options?.env ?? process.env;
-  const envUser = env.ADMIN_USERNAME?.trim() ?? '';
-  const envPassHash = env.ADMIN_PASSWORD_HASH?.trim() ?? '';
-  const envPassPlain = env.ADMIN_PASSWORD ?? '';
-  const envResetKey = env.ADMIN_RESET_KEY?.trim() ?? '';
+  const envUser = stripEnvQuotes(env.ADMIN_USERNAME ?? '');
+  const envPassHash = stripEnvQuotes(env.ADMIN_PASSWORD_HASH ?? '');
+  const envPassPlain = stripEnvQuotes(env.ADMIN_PASSWORD ?? '');
+  const envResetKey = stripEnvQuotes(env.ADMIN_RESET_KEY ?? '');
 
   if (envPassHash.startsWith('scrypt:') || envPassPlain.length > 0) {
     return {
       mode: 'env',
       configuredUsername: envUser || DEFAULT_ADMIN_USERNAME,
       hasRecoveryKey: false,
+      requiresUsername: envUser.length > 0,
     };
   }
 
@@ -246,6 +254,7 @@ export function getAdminCredentialState(options?: AdminAuthOptions): {
       mode: 'claimed',
       configuredUsername: claimed.username,
       hasRecoveryKey: Boolean(claimed.recoveryKeyHash) || envResetKey.length > 0,
+      requiresUsername: false,
     };
   }
 
@@ -253,6 +262,7 @@ export function getAdminCredentialState(options?: AdminAuthOptions): {
     mode: 'unclaimed',
     configuredUsername: null,
     hasRecoveryKey: false,
+    requiresUsername: false,
   };
 }
 
@@ -315,6 +325,7 @@ export function setupInitialAdminPassword(
 export function verifyAdminPassword(
   passwordInput: unknown,
   options?: AdminAuthOptions,
+  usernameInput?: unknown,
 ):
   | { ok: true; username: string }
   | { ok: false; status: 400 | 401 | 409; error: string } {
@@ -334,14 +345,33 @@ export function verifyAdminPassword(
   }
 
   if (state.mode === 'env') {
-    const envHash = env.ADMIN_PASSWORD_HASH?.trim() ?? '';
-    const envPass = env.ADMIN_PASSWORD ?? '';
+    const envHash = stripEnvQuotes(env.ADMIN_PASSWORD_HASH ?? '');
+    const envPass = stripEnvQuotes(env.ADMIN_PASSWORD ?? '');
+    const expectedUsername = state.configuredUsername || DEFAULT_ADMIN_USERNAME;
+
+    if (state.requiresUsername) {
+      if (typeof usernameInput !== 'string' || !usernameInput.trim()) {
+        return { ok: false, status: 400, error: 'Username is required.' };
+      }
+      const userMatches = constantTimeEqualStrings(
+        usernameInput.trim().toLowerCase(),
+        expectedUsername.toLowerCase(),
+      );
+      const passMatches = envHash.startsWith('scrypt:')
+        ? verifyPasswordScrypt(passwordInput, envHash)
+        : constantTimeEqualStrings(passwordInput, envPass);
+      if (userMatches && passMatches) {
+        return { ok: true, username: expectedUsername };
+      }
+      return { ok: false, status: 401, error: 'Invalid username or password.' };
+    }
+
     const passMatches = envHash.startsWith('scrypt:')
       ? verifyPasswordScrypt(passwordInput, envHash)
       : constantTimeEqualStrings(passwordInput, envPass);
 
     if (passMatches) {
-      return { ok: true, username: state.configuredUsername || DEFAULT_ADMIN_USERNAME };
+      return { ok: true, username: expectedUsername };
     }
     return { ok: false, status: 401, error: 'Incorrect password.' };
   }

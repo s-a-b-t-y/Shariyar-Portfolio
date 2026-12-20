@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
 import { useFirebasePortfolio } from '@/components/firebase/FirebaseProvider';
 import { subscribeScrollEngine } from '@/lib/scroll-engine';
+import { BrandLogo } from './BrandLogo';
 
 interface SiteHeaderProps {
   siteName: string;
@@ -60,10 +61,10 @@ export function SiteHeader({ siteName, logoPath }: SiteHeaderProps) {
           className="inline-flex min-w-0 items-center gap-2 font-[family-name:var(--font-display)] text-[11px] font-semibold tracking-[0.02em] text-[var(--text-primary)] uppercase transition-opacity hover:opacity-80 sm:gap-3 sm:text-base sm:tracking-[0.04em]"
         >
           {effectiveLogo ? (
-            <img
+            <BrandLogo
               src={effectiveLogo}
-              alt={effectiveName ? `${effectiveName} logo` : 'Brand logo'}
-              referrerPolicy="no-referrer"
+              alt=""
+              priority
               className="h-5 w-auto shrink-0 object-contain sm:h-7"
             />
           ) : null}

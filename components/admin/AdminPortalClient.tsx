@@ -108,9 +108,11 @@ export function AdminPortalClient() {
   const [authState, setAuthState] = useState<AuthViewState>('loading');
   const [credentialMode, setCredentialMode] = useState<'env' | 'claimed' | 'unclaimed'>('unclaimed');
   const [hasRecoveryKey, setHasRecoveryKey] = useState(false);
+  const [requiresUsername, setRequiresUsername] = useState(false);
   const [storageMode, setStorageMode] = useState<'blob' | 'local'>('local');
 
   // Setup, Login & Forgot Password form state
+  const [formUsername, setFormUsername] = useState('');
   const [formPassword, setFormPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -191,14 +193,20 @@ export function AdminPortalClient() {
         mode?: 'env' | 'claimed' | 'unclaimed';
         status?: AuthViewState;
         hasRecoveryKey?: boolean;
+        requiresUsername?: boolean;
         storageMode?: 'blob' | 'local';
       };
       if (data.mode) {
         setCredentialMode(data.mode);
+        if (data.mode === 'env') {
+          setShowResetForm(false);
+          setShowSecurityPanel(false);
+        }
       }
       if (data.storageMode === 'blob' || data.storageMode === 'local') {
         setStorageMode(data.storageMode);
       }
+      setRequiresUsername(Boolean(data.requiresUsername));
       setHasRecoveryKey(Boolean(data.hasRecoveryKey));
       if (data.status === 'unclaimed') {
         setAuthState('unclaimed');
@@ -296,15 +304,21 @@ export function AdminPortalClient() {
         mode?: 'env' | 'claimed' | 'unclaimed';
         status?: AuthViewState;
         hasRecoveryKey?: boolean;
+        requiresUsername?: boolean;
         storageMode?: 'blob' | 'local';
       }) => {
         if (!active) return;
         if (data.mode) {
           setCredentialMode(data.mode);
+          if (data.mode === 'env') {
+            setShowResetForm(false);
+            setShowSecurityPanel(false);
+          }
         }
         if (data.storageMode === 'blob' || data.storageMode === 'local') {
           setStorageMode(data.storageMode);
         }
+        setRequiresUsername(Boolean(data.requiresUsername));
         setHasRecoveryKey(Boolean(data.hasRecoveryKey));
         if (data.status === 'unclaimed') {
           setAuthState('unclaimed');
@@ -461,6 +475,7 @@ export function AdminPortalClient() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          ...(requiresUsername ? { username: formUsername.trim() } : {}),
           password: formPassword,
         }),
       });
@@ -480,12 +495,15 @@ export function AdminPortalClient() {
           data.error ||
             (res.status >= 500
               ? `Server error (${res.status}) while signing in.`
-              : 'Incorrect password.'),
+              : requiresUsername
+                ? 'Invalid username or password.'
+                : 'Incorrect password.'),
         );
         return;
       }
       setAuthToken(data.token);
       setAuthState('authenticated');
+      setFormUsername('');
       setFormPassword('');
       setShowPassword(false);
       setShowResetForm(false);
@@ -1211,19 +1229,21 @@ export function AdminPortalClient() {
 
             {authState === 'authenticated' ? (
               <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowSecurityPanel((prev) => !prev);
-                    setSecurityError(null);
-                    setSecuritySuccess(null);
-                  }}
-                  aria-expanded={showSecurityPanel}
-                  className="btn-water btn-water--glass inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium tracking-[0.14em] uppercase backdrop-blur-xl backdrop-saturate-150"
-                >
-                  <KeyRound className="h-4 w-4" aria-hidden="true" />
-                  <span>Password</span>
-                </button>
+                {credentialMode !== 'env' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSecurityPanel((prev) => !prev);
+                      setSecurityError(null);
+                      setSecuritySuccess(null);
+                    }}
+                    aria-expanded={showSecurityPanel}
+                    className="btn-water btn-water--glass inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium tracking-[0.14em] uppercase backdrop-blur-xl backdrop-saturate-150"
+                  >
+                    <KeyRound className="h-4 w-4" aria-hidden="true" />
+                    <span>Password</span>
+                  </button>
+                ) : null}
                 <Link
                   href="/shoot"
                   className="btn-water btn-water--glass inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium tracking-[0.14em] uppercase backdrop-blur-xl backdrop-saturate-150"
@@ -1352,8 +1372,30 @@ export function AdminPortalClient() {
               </div>
             </div>
 
-            {!showResetForm ? (
+            {!showResetForm || credentialMode === 'env' ? (
               <form onSubmit={handleLoginSubmit} className="mt-6 space-y-5">
+                {requiresUsername ? (
+                  <div>
+                    <label
+                      htmlFor="admin-login-username"
+                      className="block text-xs font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase"
+                    >
+                      Username
+                    </label>
+                    <input
+                      id="admin-login-username"
+                      name="username"
+                      type="text"
+                      autoComplete="username"
+                      required
+                      value={formUsername}
+                      onChange={(e) => setFormUsername(e.target.value)}
+                      placeholder="Enter admin username"
+                      className="mt-2 block w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
+                    />
+                  </div>
+                ) : null}
+
                 <div>
                   <label
                     htmlFor="admin-login-password"
@@ -1401,105 +1443,103 @@ export function AdminPortalClient() {
                   <span>{authBusy ? 'Signing In...' : 'Sign In'}</span>
                 </button>
 
-                <div className="pt-1 text-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowResetForm(true);
-                      setAuthError(null);
-                    }}
-                    className="text-xs font-medium tracking-[0.12em] text-[var(--text-secondary)] underline-offset-4 transition hover:text-[var(--text-primary)] hover:underline"
-                  >
-                    Forgot password?
-                  </button>
-                </div>
+                {credentialMode === 'env' ? (
+                  <p className="pt-1 text-center text-[11px] leading-relaxed text-[var(--text-muted)]">
+                    Admin credentials are fixed and can only be changed by the developer in server environment variables.
+                  </p>
+                ) : (
+                  <div className="pt-1 text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowResetForm(true);
+                        setAuthError(null);
+                      }}
+                      className="text-xs font-medium tracking-[0.12em] text-[var(--text-secondary)] underline-offset-4 transition hover:text-[var(--text-primary)] hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                )}
               </form>
             ) : (
               <form onSubmit={handleResetSubmit} className="mt-6 space-y-5">
-                {credentialMode === 'env' ? (
-                  <p className="rounded-xl border border-amber-400/30 bg-amber-950/25 px-4 py-3 text-xs leading-relaxed text-amber-100">
-                    This admin password is controlled by your server&apos;s <span className="font-mono">ADMIN_PASSWORD</span> environment variable. Update it in your hosting settings (e.g., Vercel Environment Variables) to set a new password.
-                  </p>
-                ) : (
-                  <>
-                    <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                      Enter the recovery key you saved during setup (or your server <span className="font-mono text-xs">ADMIN_RESET_KEY</span>) and choose a new password.
-                    </p>
+                <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                  Enter the recovery key you saved during setup (or your server <span className="font-mono text-xs">ADMIN_RESET_KEY</span>) and choose a new password.
+                </p>
 
-                    <div>
-                      <label
-                        htmlFor="admin-reset-key"
-                        className="block text-xs font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase"
-                      >
-                        Recovery Key
-                      </label>
-                      <input
-                        id="admin-reset-key"
-                        name="recoveryKey"
-                        type="text"
-                        autoComplete="off"
-                        required
-                        value={resetRecoveryKey}
-                        onChange={(e) => setResetRecoveryKey(e.target.value)}
-                        placeholder="KTS-XXXX-XXXX-XXXX-XXXX"
-                        className="mt-2 block w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-3 font-mono text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
-                      />
-                    </div>
+                <div>
+                  <label
+                    htmlFor="admin-reset-key"
+                    className="block text-xs font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase"
+                  >
+                    Recovery Key
+                  </label>
+                  <input
+                    id="admin-reset-key"
+                    name="recoveryKey"
+                    type="text"
+                    autoComplete="off"
+                    required
+                    value={resetRecoveryKey}
+                    onChange={(e) => setResetRecoveryKey(e.target.value)}
+                    placeholder="KTS-XXXX-XXXX-XXXX-XXXX"
+                    className="mt-2 block w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-4 py-3 font-mono text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
+                  />
+                </div>
 
-                    <div>
-                      <label
-                        htmlFor="admin-reset-password"
-                        className="block text-xs font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase"
-                      >
-                        New Password (min. 8 characters)
-                      </label>
-                      <div className="relative mt-2">
-                        <input
-                          id="admin-reset-password"
-                          name="newPassword"
-                          type={showResetPassword ? 'text' : 'password'}
-                          autoComplete="new-password"
-                          required
-                          minLength={8}
-                          maxLength={128}
-                          value={resetNewPassword}
-                          onChange={(e) => setResetNewPassword(e.target.value)}
-                          placeholder="Choose a new password"
-                          className="block w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] py-3 pr-12 pl-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowResetPassword((prev) => !prev)}
-                          aria-label={showResetPassword ? 'Hide password' : 'Show password'}
-                          className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                        >
-                          {showResetPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    {authError ? (
-                      <p
-                        role="alert"
-                        className="rounded-xl border border-red-400/35 bg-red-950/35 px-4 py-3 text-xs leading-relaxed text-red-200"
-                      >
-                        {authError}
-                      </p>
-                    ) : null}
-
+                <div>
+                  <label
+                    htmlFor="admin-reset-password"
+                    className="block text-xs font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase"
+                  >
+                    New Password (min. 8 characters)
+                  </label>
+                  <div className="relative mt-2">
+                    <input
+                      id="admin-reset-password"
+                      name="newPassword"
+                      type={showResetPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={8}
+                      maxLength={128}
+                      value={resetNewPassword}
+                      onChange={(e) => setResetNewPassword(e.target.value)}
+                      placeholder="Choose a new password"
+                      className="block w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] py-3 pr-12 pl-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
+                    />
                     <button
-                      type="submit"
-                      disabled={authBusy}
-                      className="btn-water btn-water--solid inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase backdrop-blur-xl backdrop-saturate-150 disabled:cursor-not-allowed disabled:opacity-60"
+                      type="button"
+                      onClick={() => setShowResetPassword((prev) => !prev)}
+                      aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
-                      <span>{authBusy ? 'Resetting...' : 'Reset Password'}</span>
+                      {showResetPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
+                  </div>
+                </div>
 
-                    <p className="text-center text-[11px] leading-relaxed text-[var(--text-muted)]">
-                      Lost your recovery key? Set <span className="font-mono">ADMIN_PASSWORD</span> in your hosting environment settings to regain access immediately.
-                    </p>
-                  </>
-                )}
+                {authError ? (
+                  <p
+                    role="alert"
+                    className="rounded-xl border border-red-400/35 bg-red-950/35 px-4 py-3 text-xs leading-relaxed text-red-200"
+                  >
+                    {authError}
+                  </p>
+                ) : null}
+
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="btn-water btn-water--solid inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-6 py-3 text-xs font-semibold tracking-[0.18em] uppercase backdrop-blur-xl backdrop-saturate-150 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <span>{authBusy ? 'Resetting...' : 'Reset Password'}</span>
+                </button>
+
+                <p className="text-center text-[11px] leading-relaxed text-[var(--text-muted)]">
+                  Lost your recovery key? Set <span className="font-mono">ADMIN_PASSWORD</span> in your hosting environment settings to regain access immediately.
+                </p>
 
                 <div className="pt-1 text-center">
                   <button

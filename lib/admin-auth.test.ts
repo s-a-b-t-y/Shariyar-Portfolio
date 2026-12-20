@@ -271,3 +271,80 @@ test('ADMIN_RESET_KEY resets claimed password even with wrapping quotes or norma
   }
 });
 
+test('developer-locked ADMIN_USERNAME and ADMIN_PASSWORD require both values and block UI resets/changes', () => {
+  const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'kts-admin-locked-'));
+  const secret = crypto.randomBytes(32);
+
+  try {
+    const env = {
+      ADMIN_USERNAME: '"ShariyarStudio"',
+      ADMIN_PASSWORD: '"FixedDevPass#2026"',
+    };
+
+    const state = getAdminCredentialState({ dataDir: tmpData, env });
+    assert.equal(state.mode, 'env');
+    assert.equal(state.requiresUsername, true);
+    assert.equal(state.configuredUsername, 'ShariyarStudio');
+    assert.equal(state.hasRecoveryKey, false);
+
+    // Missing or wrong username rejected
+    assert.equal(
+      verifyAdminPassword('FixedDevPass#2026', { dataDir: tmpData, env }).ok,
+      false,
+    );
+    assert.equal(
+      verifyAdminPassword('FixedDevPass#2026', { dataDir: tmpData, env }, 'wronguser').ok,
+      false,
+    );
+
+    // Wrong password with valid username rejected
+    assert.equal(
+      verifyAdminPassword('WrongPass#99', { dataDir: tmpData, env }, 'ShariyarStudio').ok,
+      false,
+    );
+
+    // Valid username (case-insensitive trimmed) + password succeeds
+    const ok = verifyAdminPassword(
+      'FixedDevPass#2026',
+      { dataDir: tmpData, env },
+      ' shariyarstudio ',
+    );
+    assert.equal(ok.ok, true);
+    if (ok.ok) assert.equal(ok.username, 'ShariyarStudio');
+
+    // Token invalidated if developer rotates username or password
+    const token = issueAdminToken('ShariyarStudio', {
+      dataDir: tmpData,
+      env,
+      sessionSecret: secret,
+    });
+    assert.ok(verifyAdminToken(token, { dataDir: tmpData, env, sessionSecret: secret }));
+    assert.equal(
+      verifyAdminToken(token, {
+        dataDir: tmpData,
+        env: { ...env, ADMIN_USERNAME: 'NewAdminUser' },
+        sessionSecret: secret,
+      }),
+      null,
+    );
+
+    // Password change & reset are strictly locked in env mode
+    assert.equal(
+      changeAdminPassword('FixedDevPass#2026', 'Another#1234', { dataDir: tmpData, env }).ok,
+      false,
+    );
+    assert.equal(
+      resetAdminPasswordWithRecoveryKey('KTS-AAAA-BBBB-CCCC-DDDD', 'Another#1234', {
+        dataDir: tmpData,
+        env,
+      }).ok,
+      false,
+    );
+    assert.equal(
+      regenerateAdminRecoveryKey('FixedDevPass#2026', { dataDir: tmpData, env }).ok,
+      false,
+    );
+  } finally {
+    fs.rmSync(tmpData, { recursive: true, force: true });
+  }
+});

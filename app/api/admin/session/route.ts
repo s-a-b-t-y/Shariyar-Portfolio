@@ -19,6 +19,7 @@ export async function GET(request: Request) {
       authenticated: false,
       username: null,
       hasRecoveryKey: false,
+      requiresUsername: false,
       storageMode,
     });
   }
@@ -34,6 +35,7 @@ export async function GET(request: Request) {
       authenticated: false,
       username: null,
       hasRecoveryKey: state.hasRecoveryKey,
+      requiresUsername: state.requiresUsername,
       storageMode,
     });
   }
@@ -45,6 +47,7 @@ export async function GET(request: Request) {
     authenticated: true,
     username: claims.sub,
     hasRecoveryKey: state.hasRecoveryKey,
+    requiresUsername: state.requiresUsername,
     storageMode,
   });
 }
