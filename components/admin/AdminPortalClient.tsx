@@ -22,6 +22,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Pencil,
   Plus,
   Trash2,
   Upload,
@@ -162,6 +163,13 @@ export function AdminPortalClient() {
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [actionBusyKey, setActionBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [editingShootSlug, setEditingShootSlug] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editCategory, setEditCategory] = useState('');
+  const [editYear, setEditYear] = useState('');
+  const [editRole, setEditRole] = useState('');
+  const [editDescription, setEditDescription] = useState('');
 
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
@@ -1063,9 +1071,72 @@ export function AdminPortalClient() {
         setActionError(data.error || 'Could not update publish status.');
         return;
       }
+      setActionSuccess(null);
       await loadInventory(authToken);
     } catch {
       setActionError('Network error while updating shoot.');
+    } finally {
+      setActionBusyKey(null);
+    }
+  }
+
+  function startEditShoot(shoot: AdminShootItem) {
+    setConfirmDeleteKey(null);
+    setActionError(null);
+    setActionSuccess(null);
+    setEditingShootSlug(shoot.slug);
+    setEditTitle(shoot.title);
+    setEditCategory(shoot.category);
+    setEditYear(shoot.year);
+    setEditRole(shoot.role);
+    setEditDescription(shoot.description);
+  }
+
+  function cancelEditShoot() {
+    setEditingShootSlug(null);
+  }
+
+  async function handleSaveShootEdit(slug: string) {
+    if (!authToken) return;
+    const trimmedTitle = editTitle.trim();
+    if (!trimmedTitle) {
+      setActionError('Shoot title cannot be empty.');
+      return;
+    }
+    const key = `edit:${slug}`;
+    setActionBusyKey(key);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const res = await fetch(`/api/admin/shoots/${encodeURIComponent(slug)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          title: trimmedTitle,
+          category: editCategory.trim(),
+          year: editYear.trim(),
+          role: editRole.trim(),
+          description: editDescription.trim(),
+        }),
+      });
+      if (res.status === 401) {
+        setAuthToken(null);
+        setAuthState('unauthenticated');
+        return;
+      }
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setActionError(data.error || 'Could not save shoot details.');
+        return;
+      }
+      setEditingShootSlug(null);
+      setActionSuccess(`Saved changes to "${trimmedTitle}".`);
+      await loadInventory(authToken);
+    } catch {
+      setActionError('Network error while saving shoot details.');
     } finally {
       setActionBusyKey(null);
     }
@@ -1110,6 +1181,9 @@ export function AdminPortalClient() {
         return;
       }
       setConfirmDeleteKey(null);
+      if (!videoFilename && editingShootSlug === slug) {
+        setEditingShootSlug(null);
+      }
       await loadInventory(authToken);
     } catch {
       setActionError('Network error while deleting item.');
@@ -2155,9 +2229,26 @@ export function AdminPortalClient() {
                 {actionError ? (
                   <p
                     role="alert"
-                    className="mt-4 border border-red-400/35 bg-red-950/35 px-4 py-3 text-xs text-red-200"
+                    className="mt-4 rounded-xl border border-red-400/35 bg-red-950/35 px-4 py-3 text-xs text-red-200"
                   >
                     {actionError}
+                  </p>
+                ) : null}
+
+                {actionSuccess ? (
+                  <p
+                    role="status"
+                    className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-400/35 bg-emerald-950/35 px-4 py-3 text-xs text-emerald-200"
+                  >
+                    <span>{actionSuccess}</span>
+                    <button
+                      type="button"
+                      onClick={() => setActionSuccess(null)}
+                      aria-label="Dismiss saved notice"
+                      className="text-emerald-200/80 hover:text-emerald-100"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
                   </p>
                 ) : null}
 
@@ -2238,14 +2329,19 @@ export function AdminPortalClient() {
                   ) : (
                     shoots.map((shoot) => {
                       const delShootKey = `del:${shoot.slug}`;
+                      const editShootKey = `edit:${shoot.slug}`;
+                      const isEditing = editingShootSlug === shoot.slug;
                       return (
                         <article
                           key={shoot.slug}
-                          className="border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-5"
+                          className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-5"
                         >
-                          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                            <div>
-                              <div className="flex flex-wrap items-center gap-2">
+                          {isEditing ? (
+                            <div className="space-y-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-mono text-[11px] tracking-wider text-[var(--text-muted)] uppercase">
+                                  Editing /{shoot.slug}
+                                </span>
                                 <span
                                   className={`px-2 py-0.5 font-mono text-[10px] tracking-wider uppercase ${
                                     shoot.published
@@ -2255,61 +2351,204 @@ export function AdminPortalClient() {
                                 >
                                   {shoot.published ? 'Published' : 'Draft'}
                                 </span>
-                                <span className="font-mono text-xs text-[var(--text-muted)]">
-                                  /{shoot.slug}
-                                </span>
                               </div>
-                              <h3 className="mt-2 font-[family-name:var(--font-display)] text-xl font-semibold text-[var(--text-primary)] uppercase">
-                                {shoot.title}
-                              </h3>
-                              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                                {[shoot.role, shoot.category, shoot.year]
-                                  .filter(Boolean)
-                                  .join(' · ')}
-                              </p>
-                            </div>
 
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                disabled={actionBusyKey === `pub:${shoot.slug}`}
-                                onClick={() => handleTogglePublish(shoot)}
-                                className="min-h-[36px] border border-[var(--border-strong)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-                              >
-                                {shoot.published ? 'Unpublish' : 'Publish'}
-                              </button>
+                              <div>
+                                <label
+                                  htmlFor={`edit-shoot-title-${shoot.slug}`}
+                                  className="mb-1 block text-[10px] font-medium tracking-[0.14em] text-[var(--text-muted)] uppercase"
+                                >
+                                  Title *
+                                </label>
+                                <input
+                                  id={`edit-shoot-title-${shoot.slug}`}
+                                  type="text"
+                                  maxLength={140}
+                                  value={editTitle}
+                                  onChange={(e) => setEditTitle(e.target.value)}
+                                  placeholder="Shoot title"
+                                  className="block w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
+                                />
+                              </div>
 
-                              {confirmDeleteKey === delShootKey ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    disabled={actionBusyKey === delShootKey}
-                                    onClick={() => handleDeleteShootOrVideo(shoot.slug)}
-                                    className="min-h-[36px] border border-red-400/60 bg-red-950/60 px-3 py-1.5 text-xs font-semibold text-red-100"
+                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div>
+                                  <label
+                                    htmlFor={`edit-shoot-category-${shoot.slug}`}
+                                    className="mb-1 block text-[10px] font-medium tracking-[0.14em] text-[var(--text-muted)] uppercase"
                                   >
-                                    {actionBusyKey === delShootKey ? 'Deleting...' : 'Confirm Delete'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteKey(null)}
-                                    className="min-h-[36px] border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+                                    Category
+                                  </label>
+                                  <input
+                                    id={`edit-shoot-category-${shoot.slug}`}
+                                    type="text"
+                                    maxLength={80}
+                                    value={editCategory}
+                                    onChange={(e) => setEditCategory(e.target.value)}
+                                    placeholder="e.g. Cinematography"
+                                    className="block w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor={`edit-shoot-year-${shoot.slug}`}
+                                    className="mb-1 block text-[10px] font-medium tracking-[0.14em] text-[var(--text-muted)] uppercase"
                                   >
-                                    Cancel
-                                  </button>
-                                </>
-                              ) : (
+                                    Year
+                                  </label>
+                                  <input
+                                    id={`edit-shoot-year-${shoot.slug}`}
+                                    type="text"
+                                    maxLength={16}
+                                    value={editYear}
+                                    onChange={(e) => setEditYear(e.target.value)}
+                                    placeholder="e.g. 2026"
+                                    className="block w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
+                                  />
+                                </div>
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor={`edit-shoot-role-${shoot.slug}`}
+                                  className="mb-1 block text-[10px] font-medium tracking-[0.14em] text-[var(--text-muted)] uppercase"
+                                >
+                                  Credit / Role
+                                </label>
+                                <input
+                                  id={`edit-shoot-role-${shoot.slug}`}
+                                  type="text"
+                                  maxLength={140}
+                                  value={editRole}
+                                  onChange={(e) => setEditRole(e.target.value)}
+                                  placeholder="e.g. Cinematographer & Editor"
+                                  className="block w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
+                                />
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor={`edit-shoot-desc-${shoot.slug}`}
+                                  className="mb-1 block text-[10px] font-medium tracking-[0.14em] text-[var(--text-muted)] uppercase"
+                                >
+                                  Description (Optional)
+                                </label>
+                                <textarea
+                                  id={`edit-shoot-desc-${shoot.slug}`}
+                                  rows={3}
+                                  maxLength={1200}
+                                  value={editDescription}
+                                  onChange={(e) => setEditDescription(e.target.value)}
+                                  placeholder="Camera, lens, or production notes..."
+                                  className="block w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-primary)] focus:outline-none"
+                                />
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
                                 <button
                                   type="button"
-                                  onClick={() => setConfirmDeleteKey(delShootKey)}
-                                  aria-label={`Delete shoot ${shoot.title}`}
-                                  className="inline-flex min-h-[36px] items-center gap-1.5 border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-red-400/50 hover:text-red-200"
+                                  disabled={actionBusyKey === editShootKey}
+                                  onClick={() => handleSaveShootEdit(shoot.slug)}
+                                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-950/50 px-3.5 py-1.5 text-xs font-semibold text-emerald-100 hover:bg-emerald-900/60"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                  <span>Delete Shoot</span>
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span>
+                                    {actionBusyKey === editShootKey ? 'Saving...' : 'Save Changes'}
+                                  </span>
                                 </button>
-                              )}
+                                <button
+                                  type="button"
+                                  onClick={cancelEditShoot}
+                                  className="min-h-[36px] rounded-lg border border-[var(--border-hairline)] px-3.5 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
                             </div>
-                          </div>
+                          ) : (
+                            <div>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span
+                                    className={`px-2 py-0.5 font-mono text-[10px] tracking-wider uppercase ${
+                                      shoot.published
+                                        ? 'border border-emerald-400/40 bg-emerald-950/40 text-emerald-200'
+                                        : 'border border-amber-400/40 bg-amber-950/40 text-amber-200'
+                                    }`}
+                                  >
+                                    {shoot.published ? 'Published' : 'Draft'}
+                                  </span>
+                                  <span className="font-mono text-xs text-[var(--text-muted)]">
+                                    /{shoot.slug}
+                                  </span>
+                                </div>
+                                <h3 className="mt-2 font-[family-name:var(--font-display)] text-xl font-semibold text-[var(--text-primary)] uppercase">
+                                  {shoot.title}
+                                </h3>
+                                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                                  {[shoot.role, shoot.category, shoot.year]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </p>
+                                {shoot.description ? (
+                                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)]">
+                                    {shoot.description}
+                                  </p>
+                                ) : null}
+                              </div>
+
+                              <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditShoot(shoot)}
+                                  aria-label={`Edit shoot ${shoot.title}`}
+                                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  <span>Edit</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={actionBusyKey === `pub:${shoot.slug}`}
+                                  onClick={() => handleTogglePublish(shoot)}
+                                  className="min-h-[34px] rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                                >
+                                  {shoot.published ? 'Unpublish' : 'Publish'}
+                                </button>
+
+                                {confirmDeleteKey === delShootKey ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={actionBusyKey === delShootKey}
+                                      onClick={() => handleDeleteShootOrVideo(shoot.slug)}
+                                      className="min-h-[34px] rounded-lg border border-red-400/60 bg-red-950/60 px-3 py-1.5 text-xs font-semibold text-red-100"
+                                    >
+                                      {actionBusyKey === delShootKey ? 'Deleting...' : 'Confirm Delete'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteKey(null)}
+                                      className="min-h-[34px] rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(delShootKey)}
+                                    aria-label={`Delete shoot ${shoot.title}`}
+                                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:border-red-400/50 hover:text-red-200"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <span>Delete Shoot</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
 
                           {shoot.videos.length > 0 ? (
                             <ul className="mt-4 divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">

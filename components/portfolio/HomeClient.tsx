@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, ExternalLink, MessageCircle, Play } from 'lucide-react';
+import { ArrowUpRight, ExternalLink, Maximize2, MessageCircle, Play } from 'lucide-react';
 import type { MediaItem, PortfolioCatalogData, ShootItem } from '@/lib/portfolio-types';
 import { useFirebasePortfolio } from '@/components/firebase/FirebaseProvider';
 import { buildWhatsappUrl, mergeSiteContact } from '@/lib/contact-channels';
@@ -15,6 +15,7 @@ import {
 import { CinematicReveal } from '@/components/ui/CinematicReveal';
 import { ParallaxFrame } from '@/components/ui/ParallaxFrame';
 import { mergeShootLists, toStreamableMediaSrc } from '@/lib/media/media-url';
+import { parsePhotographyProject } from '@/lib/photography-projects';
 
 interface HomeClientProps {
   initialCatalog: PortfolioCatalogData;
@@ -25,95 +26,101 @@ interface SpreadEntry {
   href: string;
   title: string;
   role: string;
-  meta: string[];
+  metaLabel: string;
   caption: string;
+  ctaLabel: string;
+  isVideoShoot: boolean;
   media: {
     src: string;
     alt: string;
     kind: 'image' | 'video';
     poster?: string | null;
+    objectPosition?: string;
   };
-  companion?: {
-    src: string;
-    alt: string;
-  } | null;
+}
+
+function withVideoPreviewTime(src: string): string {
+  return src.includes('#') ? src : `${src}#t=0.5`;
 }
 
 function buildSelectedSpreads(shoots: ShootItem[], photography: MediaItem[]): SpreadEntry[] {
   const entries: SpreadEntry[] = [];
 
-  shoots.forEach((shoot, idx) => {
+  shoots.slice(0, 6).forEach((shoot, idx) => {
     const primaryVideo = shoot.videos[0] ?? null;
     const primaryPhoto = shoot.photos[0] ?? null;
-    const secondaryPhoto = shoot.photos[1] ?? shoot.photos[0] ?? null;
-    const leadSrc = shoot.coverPath ?? primaryPhoto?.publicPath ?? primaryVideo?.posterPath ?? null;
+    const coverSrc = shoot.coverPath ?? primaryVideo?.posterPath ?? primaryPhoto?.publicPath ?? null;
+    const clipCount = shoot.videos.length;
+    const metaLabel =
+      [shoot.category, shoot.year].filter((part) => part && part.trim().length > 0).join(' · ') ||
+      'Film Project';
+    const ctaLabel = primaryVideo
+      ? clipCount > 1
+        ? `Watch (${clipCount} clips)`
+        : 'Watch Film'
+      : 'View Project';
 
-    if (primaryVideo && !leadSrc) {
+    if (coverSrc) {
       entries.push({
         key: `shoot-${shoot.slug}-${idx}`,
         href: `/shoot?project=${encodeURIComponent(shoot.slug)}`,
         title: shoot.title,
         role: shoot.role,
-        meta: [shoot.category, shoot.year].filter(Boolean),
-        caption: shoot.description || primaryVideo.caption || '',
+        metaLabel,
+        caption: shoot.description || primaryVideo?.caption || '',
+        ctaLabel,
+        isVideoShoot: Boolean(primaryVideo),
         media: {
-          src: primaryVideo.publicPath,
-          alt: primaryVideo.altText || shoot.title,
-          kind: 'video',
-          poster: primaryVideo.posterPath ?? shoot.coverPath,
+          src: coverSrc,
+          alt: `${shoot.title} poster`,
+          kind: 'image',
+          poster: coverSrc,
+          objectPosition: '50% 20%',
         },
-        companion: secondaryPhoto
-          ? {
-              src: secondaryPhoto.publicPath,
-              alt: secondaryPhoto.altText || `${shoot.title} frame`,
-            }
-          : null,
       });
       return;
     }
 
-    if (leadSrc) {
-      const companionCandidate =
-        shoot.photos.find((p) => p.publicPath !== leadSrc) ?? shoot.photos[0] ?? null;
+    if (primaryVideo) {
       entries.push({
         key: `shoot-${shoot.slug}-${idx}`,
         href: `/shoot?project=${encodeURIComponent(shoot.slug)}`,
         title: shoot.title,
         role: shoot.role,
-        meta: [shoot.category, shoot.year].filter(Boolean),
-        caption: shoot.description,
+        metaLabel,
+        caption: shoot.description || primaryVideo.caption || '',
+        ctaLabel,
+        isVideoShoot: true,
         media: {
-          src: leadSrc,
-          alt: `${shoot.title} frame`,
-          kind: primaryVideo ? 'video' : 'image',
-          poster: leadSrc,
+          src: primaryVideo.publicPath,
+          alt: primaryVideo.altText || `${shoot.title} preview frame`,
+          kind: 'video',
+          poster: primaryVideo.posterPath ?? shoot.coverPath,
+          objectPosition: '50% 20%',
         },
-        companion: companionCandidate
-          ? {
-              src: companionCandidate.publicPath,
-              alt: companionCandidate.altText || `${shoot.title} still`,
-            }
-          : null,
       });
     }
   });
 
-  // Append selected stills so Home presents a curated rhythm of moving image and photography
-  const photoLimit = entries.length === 0 ? 4 : 2;
+  // Append selected stills so Home presents a curated grid of moving image and photography cards
+  const photoLimit = entries.length === 0 ? 6 : 3;
   photography.slice(0, photoLimit).forEach((photo, idx) => {
+    const parsed = parsePhotographyProject(photo);
     entries.push({
       key: `photo-${photo.id}-${idx}`,
       href: '/photography',
-      title: photo.altText || `Selected Still ${String(idx + 1).padStart(2, '0')}`,
+      title: parsed.title || `Selected Still ${String(idx + 1).padStart(2, '0')}`,
       role: 'Still Photography',
-      meta: ['Photography'],
-      caption: photo.caption,
+      metaLabel: parsed.seriesLabel ? `${parsed.seriesLabel} · Photo` : 'Photography',
+      caption: parsed.description,
+      ctaLabel: 'View Photo',
+      isVideoShoot: false,
       media: {
         src: photo.publicPath,
-        alt: photo.altText || photo.filename,
+        alt: parsed.title || photo.filename,
         kind: 'image',
+        objectPosition: parsed.objectPosition,
       },
-      companion: null,
     });
   });
 
@@ -641,232 +648,109 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
           </CinematicReveal>
 
           {spreads.length > 0 ? (
-            <div className="space-y-16 lg:space-y-24">
+            <div className="grid grid-cols-1 auto-rows-fr gap-6 sm:grid-cols-2 lg:grid-cols-3 lg:gap-7">
               {spreads.map((spread, index) => {
-                const layoutPattern = index % 3;
-                const metaLine = [spread.role, ...spread.meta].filter(Boolean);
+                const delay = ((index % 3) * 75) as 0 | 75 | 150;
+                const mediaSrc = toStreamableMediaSrc(spread.media.src);
 
-                // Pattern 0: Wide Full-Bleed Plate Spread
-                if (layoutPattern === 0) {
-                  return (
-                    <CinematicReveal
-                      as="article"
-                      key={spread.key}
-                      className="border-b border-[var(--border-hairline)] pb-14 last:border-b-0 last:pb-0"
-                    >
-                      <Link href={spread.href} className="group block">
-                        <div className="relative overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-                          {spread.media.kind === 'video' ? (
-                            <video
-                              src={toStreamableMediaSrc(spread.media.src)}
-                              poster={spread.media.poster ?? undefined}
-                              muted
-                              loop
-                              playsInline
-                              preload="metadata"
-                              className="block aspect-[16/9] max-h-[75vh] w-full bg-black object-cover"
-                            />
-                          ) : (
-                            <ParallaxFrame amplitudePx={14}>
-                              <img
-                                src={toStreamableMediaSrc(spread.media.src)}
-                                alt={spread.media.alt}
-                                loading={index === 0 ? 'eager' : 'lazy'}
-                                decoding="async"
-                                referrerPolicy="no-referrer"
-                                className="block aspect-[16/9] max-h-[75vh] w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.015]"
-                              />
-                            </ParallaxFrame>
-                          )}
-                          {spread.media.kind === 'video' ? (
-                            <span
-                              aria-hidden="true"
-                              className="absolute right-5 bottom-5 inline-flex h-11 w-11 items-center justify-center border border-[var(--border-strong)] bg-[var(--bg-canvas)]/90 text-[var(--text-primary)] transition-colors group-hover:bg-[var(--ui-solid-bg)] group-hover:text-[var(--ui-solid-ink)]"
-                            >
-                              <Play className="h-4 w-4" />
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-12 md:items-baseline">
-                          <div className="md:col-span-5">
-                            <h3 className="font-[family-name:var(--font-display)] text-2xl font-semibold tracking-tight text-[var(--text-primary)] uppercase transition-opacity group-hover:opacity-80 sm:text-3xl">
-                              {spread.title}
-                            </h3>
-                            {metaLine.length > 0 ? (
-                              <p className="mt-2 flex flex-wrap items-center gap-2 text-xs tracking-wider text-[var(--text-secondary)] uppercase">
-                                {metaLine.map((part, idx) => (
-                                  <span key={`${part}-${idx}`} className="inline-flex items-center gap-2">
-                                    {idx > 0 ? <span aria-hidden="true">·</span> : null}
-                                    <span className={/^\d{4}$/.test(part) ? 'font-mono tabular-nums' : ''}>
-                                      {part}
-                                    </span>
-                                  </span>
-                                ))}
-                              </p>
-                            ) : null}
-                          </div>
-
-                          <div className="md:col-span-7 md:text-right">
-                            {spread.caption ? (
-                              <p className="max-w-xl text-sm leading-relaxed text-[var(--text-secondary)] md:ml-auto">
-                                {spread.caption}
-                              </p>
-                            ) : null}
-                          </div>
-                        </div>
-                      </Link>
-                    </CinematicReveal>
-                  );
-                }
-
-                // Pattern 1: Paired Horizontal + Occasional Vertical Still Spread
-                if (layoutPattern === 1) {
-                  return (
-                    <CinematicReveal
-                      as="article"
-                      key={spread.key}
-                      className="border-b border-[var(--border-hairline)] pb-14 last:border-b-0 last:pb-0"
-                    >
-                      <Link href={spread.href} className="group block">
-                        <div className="grid grid-cols-1 items-end gap-6 lg:grid-cols-12 lg:gap-8">
-                          <div
-                            className={`overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-surface)] ${
-                              spread.companion ? 'lg:col-span-8' : 'lg:col-span-8'
-                            }`}
-                          >
-                            {spread.media.kind === 'video' ? (
-                              <video
-                                src={toStreamableMediaSrc(spread.media.src)}
-                                poster={spread.media.poster ?? undefined}
-                                muted
-                                loop
-                                playsInline
-                                preload="metadata"
-                                className="block aspect-[16/10] w-full bg-black object-cover"
-                              />
-                            ) : (
-                              <ParallaxFrame amplitudePx={14}>
-                                <img
-                                  src={toStreamableMediaSrc(spread.media.src)}
-                                  alt={spread.media.alt}
-                                  loading="lazy"
-                                  decoding="async"
-                                  referrerPolicy="no-referrer"
-                                  className="block aspect-[16/10] w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.02]"
-                                />
-                              </ParallaxFrame>
-                            )}
-                          </div>
-
-                          <div className="flex flex-col justify-between gap-6 lg:col-span-4">
-                            {spread.companion ? (
-                              <ParallaxFrame
-                                amplitudePx={12}
-                                className="border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-                              >
-                                <img
-                                  src={toStreamableMediaSrc(spread.companion.src)}
-                                  alt={spread.companion.alt}
-                                  loading="lazy"
-                                  referrerPolicy="no-referrer"
-                                  className="block aspect-[4/5] w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-                                />
-                              </ParallaxFrame>
-                            ) : null}
-
-                            <div>
-                              {metaLine.length > 0 ? (
-                                <p className="flex flex-wrap items-center gap-2 text-xs tracking-wider text-[var(--text-secondary)] uppercase">
-                                  {metaLine.map((part, idx) => (
-                                    <span key={`${part}-${idx}`} className="inline-flex items-center gap-2">
-                                      {idx > 0 ? <span aria-hidden="true">·</span> : null}
-                                      <span className={/^\d{4}$/.test(part) ? 'font-mono tabular-nums' : ''}>
-                                        {part}
-                                      </span>
-                                    </span>
-                                  ))}
-                                </p>
-                              ) : null}
-                              <h3 className="mt-2 font-[family-name:var(--font-display)] text-2xl font-semibold tracking-tight text-[var(--text-primary)] uppercase transition-opacity group-hover:opacity-80">
-                                {spread.title}
-                              </h3>
-                              {spread.caption ? (
-                                <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-                                  {spread.caption}
-                                </p>
-                              ) : null}
-                            </div>
-                          </div>
-                        </div>
-                      </Link>
-                    </CinematicReveal>
-                  );
-                }
-
-                // Pattern 2: Vertical Portrait Anchor + Editorial Copy Spread
                 return (
                   <CinematicReveal
                     as="article"
                     key={spread.key}
-                    className="border-b border-[var(--border-hairline)] pb-14 last:border-b-0 last:pb-0"
+                    delayMs={delay}
+                    className="flex h-full"
                   >
-                    <Link href={spread.href} className="group block">
-                      <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
-                        <ParallaxFrame
-                          amplitudePx={16}
-                          className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] lg:col-span-5"
-                        >
-                          <img
-                            src={toStreamableMediaSrc(spread.media.src)}
-                            alt={spread.media.alt}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            className="block aspect-[4/5] w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.02]"
+                    <Link
+                      href={spread.href}
+                      data-no-ripple="true"
+                      className="glass-photo-card btn-clicky-card group flex h-full w-full flex-col text-left"
+                    >
+                      <span className="glass-photo-card-shell flex h-full w-full flex-col">
+                        <span className="relative block aspect-[4/5] w-full shrink-0 overflow-hidden border-b border-[var(--border-hairline)] bg-[#0f1013]">
+                          {spread.media.kind === 'video' ? (
+                            <video
+                              src={spread.media.poster ? mediaSrc : withVideoPreviewTime(mediaSrc)}
+                              poster={
+                                spread.media.poster
+                                  ? toStreamableMediaSrc(spread.media.poster)
+                                  : undefined
+                              }
+                              muted
+                              playsInline
+                              preload="metadata"
+                              aria-label={spread.media.alt}
+                              style={{ objectPosition: spread.media.objectPosition ?? '50% 20%' }}
+                              className="block h-full w-full bg-[#0f1013] object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.035]"
+                            />
+                          ) : (
+                            <img
+                              src={mediaSrc}
+                              alt={spread.media.alt}
+                              loading={index < 3 ? 'eager' : 'lazy'}
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              style={{ objectPosition: spread.media.objectPosition ?? '50% 20%' }}
+                              className="block h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.035]"
+                            />
+                          )}
+
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-black/10 transition-opacity duration-300 group-hover:from-black/50"
                           />
-                        </ParallaxFrame>
 
-                        <div className="flex flex-col justify-between gap-6 lg:col-span-7">
-                          {spread.companion ? (
-                            <ParallaxFrame
-                              amplitudePx={12}
-                              className="border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                          {spread.isVideoShoot ? (
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute right-4 bottom-4 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-[#16171a]/75 text-[var(--text-primary)] shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105 group-hover:border-white/60 group-hover:bg-[var(--ui-solid-bg)] group-hover:text-[var(--ui-solid-ink)]"
                             >
-                              <img
-                                src={toStreamableMediaSrc(spread.companion.src)}
-                                alt={spread.companion.alt}
-                                loading="lazy"
-                                referrerPolicy="no-referrer"
-                                className="block aspect-[16/9] w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-                              />
-                            </ParallaxFrame>
-                          ) : null}
+                              <Play className="ml-0.5 h-4 w-4 fill-current" />
+                            </span>
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute right-4 bottom-4 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[#16171a]/80 text-[var(--text-primary)] opacity-0 backdrop-blur-md transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100"
+                            >
+                              <Maximize2 className="h-3.5 w-3.5" />
+                            </span>
+                          )}
+                        </span>
 
-                          <div className="border-t border-[var(--border-hairline)] pt-6">
-                            {metaLine.length > 0 ? (
-                              <p className="flex flex-wrap items-center gap-2 text-xs tracking-wider text-[var(--text-secondary)] uppercase">
-                                {metaLine.map((part, idx) => (
-                                  <span key={`${part}-${idx}`} className="inline-flex items-center gap-2">
-                                    {idx > 0 ? <span aria-hidden="true">·</span> : null}
-                                    <span className={/^\d{4}$/.test(part) ? 'font-mono tabular-nums' : ''}>
-                                      {part}
-                                    </span>
-                                  </span>
-                                ))}
-                              </p>
-                            ) : null}
-                            <h3 className="mt-2 font-[family-name:var(--font-display)] text-2xl font-semibold tracking-tight text-[var(--text-primary)] uppercase transition-opacity group-hover:opacity-80 sm:text-3xl">
+                        <span className="glass-photo-caption flex w-full flex-1 flex-col justify-between p-5">
+                          <span className="block w-full">
+                            <span className="flex items-baseline justify-between gap-3 text-[11px] font-medium tracking-[0.16em] text-[var(--text-secondary)] uppercase">
+                              <span className="truncate">{spread.metaLabel}</span>
+                              <span className="shrink-0 font-mono text-[var(--text-muted)] tabular-nums">
+                                {String(index + 1).padStart(2, '0')}
+                              </span>
+                            </span>
+
+                            <span className="mt-2 block font-[family-name:var(--font-display)] text-lg leading-snug font-semibold tracking-tight text-balance text-[var(--text-primary)] uppercase sm:text-[1.15rem]">
                               {spread.title}
-                            </h3>
-                            {spread.caption ? (
-                              <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
-                                {spread.caption}
-                              </p>
+                            </span>
+
+                            {spread.role && spread.isVideoShoot ? (
+                              <span className="mt-1.5 block truncate text-xs text-[var(--text-muted)]">
+                                {spread.role}
+                              </span>
                             ) : null}
-                          </div>
-                        </div>
-                      </div>
+
+                            {spread.caption ? (
+                              <span className="mt-2 line-clamp-2 block text-sm leading-relaxed text-[var(--text-secondary)]">
+                                {spread.caption}
+                              </span>
+                            ) : null}
+                          </span>
+
+                          <span className="mt-4 flex items-center justify-between border-t border-[var(--border-hairline)] pt-3.5 text-[11px] font-medium tracking-[0.16em] text-[var(--text-muted)] uppercase transition-colors duration-200 group-hover:text-[var(--text-primary)]">
+                            <span>{spread.ctaLabel}</span>
+                            <ArrowUpRight
+                              className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                              aria-hidden="true"
+                            />
+                          </span>
+                        </span>
+                      </span>
                     </Link>
                   </CinematicReveal>
                 );
@@ -880,7 +764,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                 className="surface-panel-matte btn-clicky-card group flex flex-col justify-between p-8 transition-colors hover:border-[var(--border-strong)] md:col-span-7 md:min-h-[340px] md:p-10"
               >
                 <div className="flex items-center justify-between text-xs tracking-[0.18em] text-[var(--text-muted)] uppercase">
-                  <span>Showreel &amp; Motion</span>
+                  <span>Film &amp; Motion</span>
                   <ArrowUpRight
                     className="h-4 w-4 text-[var(--text-secondary)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--text-primary)]"
                     aria-hidden="true"
@@ -891,7 +775,7 @@ export function HomeClient({ initialCatalog }: HomeClientProps) {
                     Shoot
                   </h3>
                   <p className="mt-3 max-w-md text-sm leading-relaxed text-[var(--text-secondary)]">
-                    Cinematography, showreel cuts, and motion project spreads prepared in the portfolio catalog.
+                    Cinematography cuts and motion project cards prepared in the portfolio catalog.
                   </p>
                 </div>
               </Link>

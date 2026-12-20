@@ -151,7 +151,10 @@ export function ShootGalleryClient({ initialCatalog }: ShootGalleryClientProps) 
                             />
                           ) : leadVideo ? (
                             <video
-                              src={toStreamableMediaSrc(leadVideo.publicPath)}
+                              src={(() => {
+                                const streamUrl = toStreamableMediaSrc(leadVideo.publicPath);
+                                return streamUrl.includes('#') ? streamUrl : `${streamUrl}#t=0.5`;
+                              })()}
                               muted
                               playsInline
                               preload="metadata"
